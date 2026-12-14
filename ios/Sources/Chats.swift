@@ -48,7 +48,7 @@ struct Chats: View {
             }
             if !busy { Button("载入更多聊天") { count += 80 } }
         }
-        .navigationTitle("选择聊天").searchable(text:$query,prompt:"名称或用户名")
+        .canvas().navigationTitle("选择聊天").searchable(text:$query,prompt:"名称或用户名")
         .refreshable { refresh = UUID() }
         .task(id:"\(query)-\(count)-\(refresh)") {
             busy = true; error = ""
@@ -121,7 +121,8 @@ struct Browser: View {
                                     Image(systemName:selected.contains(m.id) ? "checkmark.circle.fill" : "circle")
                                         .font(.title2).foregroundStyle(.white,Color.accentColor).shadow(radius:3).padding(8)
                                 }
-                            Text(m.caption.isEmpty ? m.title : m.caption).font(.subheadline).lineLimit(3)
+                            Text(m.caption.isEmpty ? m.title : m.caption).font(.subheadline)
+                            if let job = store.jobs.first(where:{$0.id == m.id}) { Text(job.done ? "已下载" : job.state).font(.caption.bold()).foregroundStyle(.tint) }
                             Text(m.detail).font(.caption).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
@@ -131,9 +132,16 @@ struct Browser: View {
             if busy { ProgressView() }
             else if more { Button("加载更多") { page += 1 }.padding() }
         }.padding(.horizontal)
-        .navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
+        .canvas().navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:"搜索消息")
-        .toolbar { Button { token = UUID() } label: { Image(systemName:"arrow.clockwise") } }
+        .toolbar {
+            Button { token = UUID() } label: { Image(systemName:"arrow.clockwise") }
+            Menu {
+                Button("全选已显示") { selected = Set(rows.map(\.id)) }
+                Button("反选") { selected = Set(rows.map(\.id)).subtracting(selected) }
+                Button("取消选择") { selected.removeAll() }
+            } label: { Image(systemName:"checkmark.circle") }
+        }
         .safeAreaInset(edge:.bottom) {
             if !selected.isEmpty {
                 Button("下载所选 \(selected.count) 项") {
@@ -144,7 +152,7 @@ struct Browser: View {
                         try await store.enqueue(snapshot,premium:true)
                         selected.subtract(snapshot.map(\.id))
                     }
-                }.buttonStyle(.borderedProminent).controlSize(.large).disabled(sending).padding()
+                }.primaryGlass().disabled(sending).padding()
             }
         }
         .task(id:"\(kind)-\(query)-\(token)-\(page)") {

@@ -2,6 +2,8 @@ import SwiftUI
 import LocalAuthentication
 import AVFoundation
 import CryptoKit
+import Network
+import UserNotifications
 
 struct Chat: Identifiable, Hashable {
     let id: Int
@@ -52,6 +54,9 @@ struct Job: Identifiable, Codable {
     var bytes = 0
     var error = ""
     var filename = ""
+    var hidden: Bool?
+    var created: Date?
+    var premium: Bool?
     var url: URL { URL.documentsDirectory.appending(path:filename) }
     var done: Bool { !filename.isEmpty }
 }
@@ -67,13 +72,46 @@ struct Job: Identifiable, Codable {
     @Published var jobs: [Job] = []
     @Published var locked = UserDefaults.standard.bool(forKey:"lock")
     @Published var checking = false
-    var config = Vault.read()
+    let bundled = Store.localConfiguration()
+    var config: JSON = [:]
+    static func localConfiguration() -> JSON {
+        guard let url = Bundle.main.url(forResource:"LocalConfig",withExtension:"json"),
+              let data = try? Data(contentsOf:url),
+              let c = try? JSONSerialization.jsonObject(with:data) as? JSON,
+              c.num("api_id") > 0, c.str("api_hash").count == 32, c.str("group").hasPrefix("https://t.me/") else { return [:] }
+        return c
+    }
+    @Published var tab = 0
+    @Published var focusID: String?
+    @Published var update: ReleaseInfo?
+    @Published var updating = false
+    var lastCheck = Date.distantPast
+    @Published var speeds: [String:Int] = [:]
+    var samples: [String:(Date,Int)] = [:]
+    let monitor = NWPathMonitor()
+    var wifiAvailable = false
+    var retries: [String:Int] = [:]
+    var wifiBlocked: Bool { UserDefaults.standard.bool(forKey:"wifi") && !wifiAvailable }
+    func networkChanged() {
+        if wifiBlocked {
+            for id in Array(active.keys) {
+                pause(id)
+                if let i = jobs.firstIndex(where:{$0.id == id}) { jobs[i].state = "等待中" }
+            }
+        } else { pump() }
+    }
     var account = 0
     var active: [String:Task<Void,Never>] = [:]
     var generations: [String:UUID] = [:]
     var index: URL { URL.applicationSupportDirectory.appending(path:"library-\(account).json") }
     var ready: Bool { auth == "authorizationStateReady" }
     init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let wifi = path.status == .satisfied && path.usesInterfaceType(.wifi)
+            Task { @MainActor in self?.wifiAvailable = wifi; self?.networkChanged() }
+        }
+        monitor.start(queue:DispatchQueue(label:"Local.network"))
+        config = bundled.isEmpty ? Vault.read() : bundled
         tg.update = { [weak self] event in self?.event(event) }
         if config.num("api_id") > 0 { start() }
     }
@@ -112,7 +150,13 @@ struct Job: Identifiable, Codable {
         case "updateFile":
             let f = e.obj("file")
             if let i = jobs.firstIndex(where: { $0.media.file == f.num("id") && $0.state == "下载中" }) {
-                jobs[i].bytes = f.obj("local").num("downloaded_size")
+                let bytes = f.obj("local").num("downloaded_size"), key = jobs[i].id
+                let now = Date()
+                if let (date,old) = samples[key] {
+                    let elapsed = now.timeIntervalSince(date)
+                    if elapsed >= 0.5 { speeds[key] = Int(Double(max(0,bytes-old))/elapsed); samples[key] = (now,bytes) }
+                } else { samples[key] = (now,bytes) }
+                jobs[i].bytes = bytes
             }
         default: break
         }
@@ -133,7 +177,7 @@ struct Job: Identifiable, Codable {
         checking = true
         defer { checking = false }
         let user = account
-        tier = 0; status = "正在验证"
+        status = "正在验证"
         do {
             let group = try await tg.call("checkChatInviteLink",["invite_link":config.str("group")],timeout:10)
             let digest = SHA256.hash(data:Data(String(group.num("chat_id")).utf8)).map { String(format:"%02X",$0) }.joined()
@@ -145,7 +189,7 @@ struct Job: Identifiable, Codable {
                 || s["is_member"] as? Bool == true else { throw Problem("请先加入验证群") }
             tier = member.str("tag").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? 1 : 2
             status = tier == 2 ? "高级会员" : "普通会员"
-        } catch { status = "验证未通过"; throw error }
+        } catch { tier = 0; status = "验证未通过"; throw error }
     }
     func save() {
         guard account != 0 else { return }
@@ -157,7 +201,7 @@ struct Job: Identifiable, Codable {
         guard !premium || tier == 2 else { throw Problem("此功能仅限高级会员") }
         var added = 0
         for m in media where !jobs.contains(where: { $0.id == m.id }) {
-            jobs.append(Job(media:m)); added += 1
+            jobs.append(Job(media:m,created:Date(),premium:premium)); added += 1
         }
         save(); pump()
         notice = added == 0 ? "没有可新增的任务" : "已添加 \(added) 项，重复项已跳过"
@@ -169,17 +213,26 @@ struct Job: Identifiable, Codable {
         var items = [Media]()
         for url in urls {
             let result = try await tg.call("getMessageLinkInfo",["url":url])
-            if let m = Media(result.obj("message")) { items.append(m) }
+            let message = result.obj("message")
+            if let m = Media(message) {
+                items.append(m)
+                let album = message.str("media_album_id")
+                if UserDefaults.standard.bool(forKey:"album"), !album.isEmpty, album != "0" {
+                    let history = try await tg.call("getChatHistory",["chat_id":m.chat,"from_message_id":m.message,"offset":-10,"limit":21])
+                    items += (history["messages"] as? [JSON] ?? []).filter { $0.str("media_album_id") == album }.compactMap(Media.init)
+                }
+            }
         }
         guard !items.isEmpty else { throw Problem("没有找到支持的媒体") }
         try await enqueue(items,premium:false)
     }
     func pump() {
-        guard tier > 0, ready else { return }
+        guard tier > 0, ready, !wifiBlocked else { return }
         let limit = max(1,UserDefaults.standard.integer(forKey:"parallel"))
         for job in jobs where job.state == "等待中" && active.count < limit {
             let id = job.id, token = UUID(), user = account
-            guard active[id] == nil else { continue }
+            guard active[id] == nil, job.premium != true || tier == 2 else { continue }
+            samples[id] = nil; speeds[id] = nil
             generations[id] = token
             active[id] = Task { [self] in
                 defer {
@@ -198,14 +251,26 @@ struct Job: Identifiable, Codable {
                     try Task.checkCancellation()
                     let local = result.obj("local")
                     guard local["is_downloading_completed"] as? Bool == true else { throw Problem("下载中断") }
-                    let name = UUID().uuidString + "_"+String(m.title.suffix(55))
+                    let grouping = UserDefaults.standard.integer(forKey:"groupBy")
+                    let date = Date(timeIntervalSince1970:Double(m.date))
+                    let parts = Calendar.current.dateComponents([.year,.month],from:date)
+                    let prefix = grouping == 1 ? "\(m.chat)/" : grouping == 2 ? String(format:"%04d-%02d/",parts.year ?? 0,parts.month ?? 0) : ""
+                    let name = prefix + UUID().uuidString + "_"+String(m.title.suffix(55))
                     let destination = URL.documentsDirectory.appending(path:name)
+                    try FileManager.default.createDirectory(at:destination.deletingLastPathComponent(),withIntermediateDirectories:true)
                     let source = URL(fileURLWithPath:local.str("path"))
                     try await Task.detached { try FileManager.default.copyItem(at:source,to:destination) }.value
                     guard !Task.isCancelled, account == user, let j = jobs.firstIndex(where:{$0.id == id}) else {
                         try? FileManager.default.removeItem(at:destination); return
                     }
                     jobs[j].filename = name; jobs[j].state = "已完成"
+                    retries[id] = nil
+                    if UserDefaults.standard.bool(forKey:"notify") {
+                        let note = UNMutableNotificationContent()
+                        note.title = "下载完成"
+                        note.body = UserDefaults.standard.object(forKey:"privateNames") as? Bool == false ? m.title : "已保存到媒体库"
+                        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id,content:note,trigger:nil))
+                    }
                 } catch {
                     if !Task.isCancelled, let j = jobs.firstIndex(where:{$0.id == id}) {
                         jobs[j].state = "失败"; jobs[j].error = error.localizedDescription
@@ -224,7 +289,9 @@ struct Job: Identifiable, Codable {
     func resume(_ id: String) {
         perform { [self] in
             try await verify()
-            if let i = jobs.firstIndex(where:{$0.id == id && !$0.done}) { jobs[i].state = "等待中"; pump() }
+            if let i = jobs.firstIndex(where:{$0.id == id && !$0.done}) {
+                guard jobs[i].premium != true || tier == 2 else { throw Problem("此功能仅限高级会员") }
+                jobs[i].state = "等待中"; pump() }
         }
     }
     func remove(_ job: Job) {

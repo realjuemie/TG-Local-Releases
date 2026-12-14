@@ -1,0 +1,188 @@
+import SwiftUI
+import QuickLook
+import Network
+import UserNotifications
+
+struct DownloadSettings: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("parallel") var parallel = 1
+    @AppStorage("wifi") var wifi = false
+    @AppStorage("retry") var retry = false
+    @AppStorage("notify") var notify = false
+    @AppStorage("privateNames") var privateNames = true
+    @AppStorage("album") var album = false
+    @AppStorage("groupBy") var groupBy = 0
+    var body: some View {
+        Form {
+            Section("下载队列") {
+                Stepper("同时下载 \(parallel) 项",value:$parallel,in:1...5).onChange(of:parallel) { _,_ in store.pump() }
+                Toggle("仅 Wi-Fi 下载",isOn:$wifi).onChange(of:wifi) { _,_ in store.networkChanged() }
+                Toggle("失败自动重试",isOn:$retry)
+                Toggle("链接下载整个相册",isOn:$album)
+            }
+            Section("保存位置") {
+                Picker("自动分类",selection:$groupBy) { Text("不分类").tag(0); Text("按聊天").tag(1); Text("按月份").tag(2) }
+                Text("文件保存在应用内。通过媒体库分享菜单可导出到「文件」或相册。卸载前请导出重要文件。").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("通知") {
+                Toggle("下载完成提醒",isOn:$notify).onChange(of:notify) { _,enabled in
+                    if enabled { Task { notify = (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) == true } }
+                }
+                Toggle("隐藏通知文件名",isOn:$privateNames)
+            }
+        }.navigationTitle("下载与存储").canvas()
+    }
+}
+
+struct Jobs: View {
+    @EnvironmentObject var store: Store
+    @State private var filter = "全部"
+    @State private var selected = Set<String>()
+    @State private var confirm = false
+    var list: [Job] { store.jobs.reversed().filter { $0.hidden != true && (filter == "全部" || $0.state == filter || (filter == "进行中" && !$0.done && $0.state != "失败")) } }
+    func day(_ job:Job) -> Date { Calendar.current.startOfDay(for:job.created ?? Date(timeIntervalSince1970:Double(job.media.date))) }
+    func remove(_ files:Bool) {
+        for job in list where selected.contains(job.id) {
+            if job.done && !files {
+                if let i = store.jobs.firstIndex(where:{$0.id == job.id}) { store.jobs[i].hidden = true }
+            } else { store.remove(job) }
+        }
+        store.save(); selected.removeAll()
+    }
+    var body: some View {
+        List {
+            Picker("状态",selection:$filter) { ForEach(["全部","进行中","已完成","失败"],id:\.self) { Text($0) } }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            if list.isEmpty { ContentUnavailableView("暂无下载任务",systemImage:"arrow.down.circle",description:Text("从首页粘贴链接或选择聊天媒体")).listRowBackground(Color.clear) }
+            ForEach(Set(list.map(day)).sorted(by:>),id:\.self) { date in
+                Section(Calendar.current.isDateInToday(date) ? "今天" : date.formatted(date:.abbreviated,time:.omitted)) {
+                    ForEach(list.filter { day($0) == date }) { job in
+                        HStack(spacing:12) {
+                            Image(systemName:job.media.kind == "视频" ? "play.fill" : job.media.kind == "图片" ? "photo.fill" : "doc.fill")
+                                .foregroundStyle(.tint).frame(width:44,height:44).background(Color.accentColor.opacity(0.12),in:Circle())
+                            VStack(alignment:.leading,spacing:6) {
+                                Text(job.media.title).font(.subheadline.weight(.semibold))
+                                Text(job.state+" · "+job.media.detail).font(.caption).foregroundStyle(.secondary)
+                                if !job.error.isEmpty { Text(job.error).font(.caption).foregroundStyle(.red) }
+                                if job.state == "下载中" {
+                                    ProgressView(value:Double(job.bytes),total:Double(max(1,job.media.size,job.bytes)))
+                                    Text(ByteCountFormatter.string(fromByteCount:Int64(store.speeds[job.id] ?? 0),countStyle:.file)+"/s").font(.caption.monospacedDigit())
+                                }
+                            }
+                            Spacer()
+                            if !selected.isEmpty { Image(systemName:selected.contains(job.id) ? "checkmark.circle.fill":"circle").foregroundStyle(.tint) }
+                            else if job.done { Image(systemName:"chevron.right").foregroundStyle(.secondary) }
+                            else if ["已暂停","失败"].contains(job.state) { Button("继续") { store.resume(job.id) } }
+                            else { Button("暂停") { store.pause(job.id) } }
+                        }.buttonStyle(.borderless).contentShape(Rectangle())
+                        .onTapGesture {
+                            if !selected.isEmpty { if !selected.insert(job.id).inserted { selected.remove(job.id) } }
+                            else if job.done { store.focusID = job.id; store.tab = 2 }
+                        }.onLongPressGesture { selected.insert(job.id) }
+                    }
+                }
+            }
+        }.page("任务").canvas().onChange(of:filter) { _,_ in selected.removeAll() }
+        .toolbar {
+            Menu {
+                Button("全部暂停") { for job in store.jobs where ["等待中","下载中"].contains(job.state) { store.pause(job.id) } }
+                Button("全部继续") { store.perform {
+                    try await store.verify()
+                    for i in store.jobs.indices where store.jobs[i].state == "已暂停" && (store.jobs[i].premium != true || store.tier == 2) { store.jobs[i].state = "等待中" }
+                    store.pump()
+                } }
+                Button("全选") { selected = Set(list.map(\.id)) }
+            } label: { Image(systemName:"ellipsis") }
+        }
+        .safeAreaInset(edge:.bottom) {
+            if !selected.isEmpty {
+                HStack { Button("取消") { selected.removeAll() }; Spacer(); Button("删除 \(selected.count) 项",role:.destructive) { confirm = true } }.padding().glassPanel().padding()
+            }
+        }
+        .confirmationDialog("删除所选任务？",isPresented:$confirm,titleVisibility:.visible) {
+            Button("只删除任务，保留媒体库文件") { remove(false) }
+            Button("同时删除本地文件",role:.destructive) { remove(true) }
+        }
+    }
+}
+
+struct Gallery: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("columns") var columns = 2
+    @State private var search = ""
+    @State private var kind = "全部"
+    @State private var preview: URL?
+    @State private var selected = Set<String>()
+    @State private var choosing = false
+    @State private var confirm = false
+    @State private var highlight: String?
+    @State private var video: Job?
+    @State private var playing: Job?
+    var items: [Job] { store.jobs.reversed().filter { $0.done && (kind == "全部" || $0.media.kind == kind) && (search.isEmpty || $0.media.title.localizedCaseInsensitiveContains(search)) } }
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Picker("类别",selection:$kind) { ForEach(["全部","视频","图片","文件"],id:\.self) { Text($0) } }.pickerStyle(.segmented)
+                if items.isEmpty { ContentUnavailableView("暂无媒体",systemImage:"photo.stack") }
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:columns),spacing:14) {
+                    ForEach(items) { job in tile(job).id(job.id) }
+                }.padding(.bottom,84)
+            }.padding(.horizontal,16)
+            .task(id:store.focusID) {
+                guard let id = store.focusID else { return }
+                search = ""; kind = "全部"
+                try? await Task.sleep(for:.milliseconds(160))
+                guard !Task.isCancelled else { return }
+                withAnimation { proxy.scrollTo(id,anchor:.center); highlight = id }
+                try? await Task.sleep(for:.seconds(1.2))
+                withAnimation { highlight = nil }
+                if store.focusID == id { store.focusID = nil }
+            }
+        }.searchable(text:$search,prompt:"搜索文件名").page("媒体库").canvas()
+        .overlay(alignment:.bottomTrailing) {
+            HStack(spacing:18) {
+                if choosing {
+                    Button("取消") { selected.removeAll(); choosing = false }
+                    Button("全选") { selected = Set(items.map(\.id)) }
+                    Button("删除 \(selected.count)",role:.destructive) { confirm = true }.disabled(selected.isEmpty)
+                } else {
+                    Button { columns = columns == 2 ? 1 : 2 } label: { Image(systemName:columns == 2 ? "rectangle.grid.1x2" : "square.grid.2x2") }.accessibilityLabel("切换布局")
+                    Button { choosing = true } label: { Image(systemName:"checkmark.circle") }.accessibilityLabel("多选")
+                }
+            }.font(.headline).padding(.horizontal,22).frame(height:52).glassPanel(26).padding()
+        }
+        .onChange(of:kind) { _,_ in selected.removeAll() }
+        .onChange(of:search) { _,_ in selected.removeAll() }
+        .quickLookPreview($preview)
+        .fullScreenCover(item:$playing) { PlayerScreen(job:$0) }
+        .confirmationDialog("播放方式",isPresented:Binding(get:{video != nil},set:{if !$0 { video = nil }}),presenting:video) { job in
+            Button("应用内播放") { playing = job }
+            Button("系统预览") { preview = job.url }
+        }
+        .confirmationDialog("删除本地文件和记录？",isPresented:$confirm,titleVisibility:.visible) {
+            Button("删除 \(selected.count) 项",role:.destructive) {
+                for job in items where selected.contains(job.id) { store.remove(job) }
+                selected.removeAll(); choosing = false
+            }
+            Button("取消",role:.cancel) { if !choosing { selected.removeAll() } }
+        }
+    }
+    func tile(_ job:Job) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            LocalCover(job:job).frame(height:columns == 2 ? 145 : 225)
+                .overlay(alignment:.topTrailing) {
+                    Button {
+                        if choosing { toggle(job) } else { selected = [job.id]; confirm = true }
+                    } label: {
+                        Image(systemName:choosing ? (selected.contains(job.id) ? "checkmark.circle.fill":"circle") : "trash")
+                            .padding(10).glassPanel(20)
+                    }.padding(6)
+                }
+            Text(job.media.title).font(.subheadline.weight(.medium)).padding(.horizontal,10)
+            HStack { Text(job.media.detail).font(.caption).foregroundStyle(.secondary); Spacer(); ShareLink(item:job.url) }.padding([.horizontal,.bottom],10)
+        }.background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:20))
+        .clipShape(RoundedRectangle(cornerRadius:20)).overlay { if highlight == job.id { RoundedRectangle(cornerRadius:20).stroke(Color.accentColor,lineWidth:3) } }
+        .onTapGesture { if choosing { toggle(job) } else if job.media.kind == "视频" { video = job } else { preview = job.url } }
+        .onLongPressGesture { choosing = true; selected.insert(job.id) }
+    }
+    func toggle(_ job:Job) { if !selected.insert(job.id).inserted { selected.remove(job.id) } }
+}

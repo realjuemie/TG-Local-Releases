@@ -3,7 +3,9 @@ import AVKit
 import QuickLook
 import QuickLookThumbnailing
 
+let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
 @main struct TGLocal: App {
+    @AppStorage("accent") private var accent = 0
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = 0
@@ -18,19 +20,23 @@ import QuickLookThumbnailing
                         Button("验证身份") { store.identify { store.locked = false } }.buttonStyle(.borderedProminent)
                     }
                 } else {
-                    TabView {
-                        NavigationStack { Home() }.tabItem { Label("首页",systemImage:"house.fill") }
-                        NavigationStack { Jobs() }.tabItem { Label("任务",systemImage:"arrow.down.circle.fill") }
-                        NavigationStack { Gallery() }.tabItem { Label("媒体库",systemImage:"rectangle.stack.fill") }
-                        NavigationStack { Preferences() }.tabItem { Label("设置",systemImage:"gearshape.fill") }
-                    }
+                    TabView(selection:$store.tab) {
+                        NavigationStack { Home() }.tabItem { Label("首页",systemImage:"house.fill") }.tag(0)
+                        NavigationStack { Jobs() }.tabItem { Label("任务",systemImage:"arrow.down.circle.fill") }.tag(1)
+                        NavigationStack { Gallery() }.tabItem { Label("媒体库",systemImage:"rectangle.stack.fill") }.tag(2)
+                        NavigationStack { Preferences() }.tabItem { Label("设置",systemImage:"gearshape.fill") }.tag(3)
+                    }.floatingTabs()
                 }
             }
+            .tint(palette[min(max(0,accent),palette.count-1)])
+            .task { await store.checkUpdate() }
+            .sheet(item:$store.update) { UpdatePanel(release:$0) }
             .environmentObject(store)
             .preferredColorScheme(appearance == 0 ? nil : appearance == 1 ? .light : .dark)
             .privacySensitive()
             .blur(radius:phase == .inactive && lock ? 20 : 0)
             .onChange(of:phase) { _,new in
+                if new == .active { Task { await store.checkUpdate() } }
                 if new == .background { store.save(); if lock { store.locked = true } }
             }
             .alert("TG Local",isPresented:Binding(get:{ !store.notice.isEmpty && !store.locked },set:{ if !$0 { store.notice = "" } })) {
@@ -83,113 +89,9 @@ struct Setup: View {
             case "authorizationStateWaitRegistration": Text("请先在 Telegram 官方客户端完成注册。")
             default: ProgressView("正在连接 Telegram")
             }
-        } header: { Text("连接 Telegram") } footer: { Text("凭据只保存在本机钥匙串。请使用自己的账号和 API 凭据。") }
+        } header: { Text("连接 Telegram") } footer: { Text("验证码和两步验证密码仅用于登录 Telegram。") }
         .onChange(of:store.auth) { _,_ in input = "" }
         .textInputAutocapitalization(.never).autocorrectionDisabled()
-    }
-}
-
-struct Home: View {
-    @EnvironmentObject var store: Store
-    @State private var links = ""
-    @State private var sending = false
-    var body: some View {
-        Form {
-            if !store.ready { Setup() }
-            else {
-                Section {
-                    HStack(spacing:14) {
-                        Thumbnail(file:store.avatar,symbol:"person.fill").frame(width:54,height:54).clipShape(Circle())
-                        VStack(alignment:.leading,spacing:5) {
-                            Text(store.name).font(.headline)
-                            Text(store.status).font(.subheadline).foregroundStyle(store.tier == 2 ? Color.orange : Color.secondary)
-                        }
-                        Spacer()
-                        Button { store.perform { try await store.verify() } } label: { Image(systemName:"arrow.clockwise") }.disabled(store.checking).accessibilityLabel("刷新验证")
-                    }
-                }
-                Section("下载来源") {
-                    if store.tier == 2 { NavigationLink { Chats() } label: { Label("群聊 / 机器人",systemImage:"person.2.fill") } }
-                    else { Button { store.notice = "仅限高级会员。获得验证群管理员设置的 TAG 后，请刷新验证。" } label: { Label("群聊 / 机器人",systemImage:"lock.fill").foregroundStyle(.secondary) } }
-                }
-                Section {
-                    TextField("https://t.me/username/12345",text:$links,axis:.vertical).lineLimit(3...8)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    PasteButton(payloadType:String.self) { links = $0.joined(separator:"\n") }
-                    Button {
-                        sending = true
-                        store.perform { defer { sending = false }; try await store.links(links); links = "" }
-                    } label: { Label(sending ? "正在解析" : "确认下载",systemImage:"arrow.down.to.line").frame(maxWidth:.infinity) }
-                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(links.isEmpty || sending || store.tier == 0)
-                } header: { Text("粘贴 Telegram 链接") } footer: { Text("每行一条，最多 100 条。仅支持账号有权查看和保存的媒体。") }
-            }
-        }.navigationTitle("TG Local")
-    }
-}
-
-struct Jobs: View {
-    @EnvironmentObject var store: Store
-    @State private var filter = "全部"
-    var list: [Job] { store.jobs.reversed().filter { filter == "全部" || $0.state == filter } }
-    var body: some View {
-        List {
-            Picker("状态",selection:$filter) { ForEach(["全部","下载中","已暂停","已完成","失败"],id:\.self) { Text($0) } }.pickerStyle(.segmented)
-            if list.isEmpty { ContentUnavailableView("暂无任务",systemImage:"tray") }
-            ForEach(list) { job in
-                HStack {
-                    VStack(alignment:.leading,spacing:6) {
-                        Text(job.media.title).font(.headline)
-                        Text(job.state+" · "+job.media.detail).font(.caption).foregroundStyle(.secondary)
-                        if !job.error.isEmpty { Text(job.error).font(.caption).foregroundStyle(.red) }
-                        if job.state == "下载中" { ProgressView(value:Double(job.bytes),total:Double(max(1,job.media.size,job.bytes))) }
-                    }
-                    Spacer()
-                    if job.done { ShareLink(item:job.url) }
-                    else if ["已暂停","失败"].contains(job.state) { Button("继续") { store.resume(job.id) } }
-                    else { Button("暂停") { store.pause(job.id) } }
-                }.buttonStyle(.borderless)
-                .swipeActions { if !job.done { Button("取消",role:.destructive) { store.remove(job) } } }
-            }
-        }.navigationTitle("下载任务")
-    }
-}
-
-struct Gallery: View {
-    @EnvironmentObject var store: Store
-    @AppStorage("columns") var columns = 2
-    @State private var search = ""
-    @State private var kind = "全部"
-    @State private var preview: URL?
-    @State private var deleting: Job?
-    var body: some View {
-        ScrollView {
-            Picker("类别",selection:$kind) { ForEach(["全部","视频","图片","文件"],id:\.self) { Text($0) } }.pickerStyle(.segmented)
-            let list = store.jobs.reversed().filter { $0.done && (kind == "全部" || $0.media.kind == kind) && (search.isEmpty || $0.media.title.localizedCaseInsensitiveContains(search)) }
-            if list.isEmpty { ContentUnavailableView("暂无媒体",systemImage:"photo.stack") }
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:columns),spacing:16) {
-                ForEach(list) { job in
-                    VStack(alignment:.leading) {
-                        Button { preview = job.url } label: {
-                            LocalCover(job:job).frame(height:145).clipShape(RoundedRectangle(cornerRadius:16))
-                        }
-                        Text(job.media.title).font(.subheadline.weight(.medium))
-                        HStack {
-                            Text(job.media.detail).font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Menu {
-                                ShareLink(item:job.url)
-                                Button("删除文件",role:.destructive) { deleting = job }
-                            } label: { Image(systemName:"ellipsis.circle").padding(6) }
-                        }
-                    }
-                }
-            }
-        }.padding(.horizontal).searchable(text:$search).navigationTitle("媒体库")
-        .toolbar { Button { columns = columns == 2 ? 1 : 2 } label: { Image(systemName:columns == 2 ? "rectangle.grid.1x2" : "square.grid.2x2") } }
-        .quickLookPreview($preview)
-        .alert("删除本地文件和记录？",isPresented:Binding(get:{ deleting != nil },set:{ if !$0 { deleting = nil } }),presenting:deleting) { item in
-            Button("删除",role:.destructive) { store.remove(item) }; Button("取消",role:.cancel) {}
-        }
     }
 }
 
@@ -213,30 +115,57 @@ struct Preferences: View {
     @AppStorage("appearance") var theme = 0
     @AppStorage("parallel") var parallel = 1
     @AppStorage("lock") var lock = false
+    @AppStorage("accent") var accent = 0
     @State private var group = ""
     @State private var confirm = false
     var body: some View {
-        Form {
-            Picker("外观",selection:$theme) { Text("跟随系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
-            Stepper("同时下载 \(parallel) 项",value:$parallel,in:1...5).onChange(of:parallel) { _,_ in store.pump() }
-            Toggle("应用锁",isOn:Binding(get:{ lock },set:{ value in store.identify { lock = value } }))
-            if store.ready {
-                Section("账号") {
-                    Text(store.name)
-                    TextField("验证群邀请链接",text:$group).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("更新验证链接") {
-                        store.perform {
-                            store.config["group"] = group; try Vault.save(store.config); try await store.verify()
+        List {
+            if store.ready { AccountCards().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+            else { NavigationLink { LoginScreen() } label: { Label("登录 Telegram",systemImage:"paperplane.fill") } }
+            Section("下载与应用") {
+                NavigationLink { DownloadSettings() } label: { Label("下载与存储",systemImage:"slider.horizontal.3") }
+                NavigationLink {
+                    Form {
+                        Toggle("应用锁",isOn:Binding(get:{ lock },set:{ value in store.identify { lock = value } }))
+                        Text("返回后台时立即锁定。应用锁不会加密已导出的文件。").font(.footnote)
+                        if lock { Button("立即锁定") { store.locked = true } }
+                    }.navigationTitle("隐私与应用锁")
+                } label: { Label("隐私与应用锁",systemImage:"lock.shield") }
+                Button { Task { await store.checkUpdate(manual:true) } } label: {
+                    HStack {
+                        Label("软件更新",systemImage:"arrow.triangle.2.circlepath").foregroundStyle(.primary)
+                        Spacer(); Text(store.updating ? "检查中" : "检查 · "+ReleaseInfo.current).font(.subheadline)
+                    }
+                }.disabled(store.updating)
+                Picker(selection:$theme) { Text("跟随系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) } label: { Label("主题",systemImage:"sun.max") }
+                NavigationLink {
+                    List(Array(palette.indices),id:\.self) { i in
+                        Button { accent = i } label: {
+                            HStack {
+                                Circle().fill(palette[i]).frame(width:26,height:26)
+                                Text(["天空蓝","冰川青","孔雀青","薄荷绿","暖橙","玫瑰粉","紫罗兰","靛蓝"][i])
+                                Spacer(); if i == accent { Image(systemName:"checkmark") }
+                            }
                         }
-                    }.disabled(group.isEmpty)
-                    Button("退出登录",role:.destructive) { confirm = true }
+                    }.navigationTitle("主题色")
+                } label: { Label("主题色",systemImage:"paintpalette") }
+                Link(destination:URL(string:UIApplication.openSettingsURLString)!) { Label("系统权限与通知",systemImage:"bell") }
+                Link(destination:URL(string:"https://github.com/realjuemie/TG-Local-Releases")!) { Label("关于 TG Local",systemImage:"info.circle") }
+            }
+            if store.bundled.isEmpty {
+                Section("连接配置") {
+                    if store.ready {
+                        TextField("验证群邀请链接",text:$group).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("更新验证链接") {
+                            store.perform { store.config["group"] = group; try Vault.save(store.config); try await store.verify() }
+                        }.disabled(group.isEmpty)
+                    } else {
+                        Button("清除连接配置",role:.destructive) { store.perform { try Vault.save([:]); store.notice = "配置已清除，请重新启动应用" } }
+                    }
                 }
             }
-            if !store.ready {
-                Button("清除连接配置",role:.destructive) { store.perform { try Vault.save([:]); store.notice = "配置已清除，请重新启动应用" } }
-            }
-            Section { Text("TG Local · iOS 2.2.0"); Text("文件保存在应用内。通过分享菜单可保存到「文件」或相册。卸载前请导出重要文件。").font(.footnote) }
-        }.navigationTitle("设置").confirmationDialog("确定退出 Telegram？",isPresented:$confirm) {
+            if store.ready { Button("退出 Telegram",role:.destructive) { confirm = true } }
+        }.page("设置").canvas().confirmationDialog("确定退出 Telegram？",isPresented:$confirm) {
             Button("退出登录",role:.destructive) { store.perform { try await store.tg.call("logOut") } }
         }
     }
