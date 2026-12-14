@@ -135,8 +135,8 @@ struct Job: Identifiable, Codable {
                     account = me.num("id")
                     name = me.str("first_name")+" "+me.str("last_name")
                     avatar = me.obj("profile_photo").obj("small").num("id")
-                    if let data = try? Data(contentsOf:index) {
-                        jobs = try JSONDecoder().decode([Job].self,from:data)
+                    if let data = try? Data(contentsOf:index), let restored = try? JSONDecoder().decode([Job].self,from:data) {
+                        jobs = restored
                         for i in jobs.indices where !jobs[i].done { jobs[i].state = "已暂停" }
                     }
                     try await verify()
@@ -273,7 +273,14 @@ struct Job: Identifiable, Codable {
                     }
                 } catch {
                     if !Task.isCancelled, let j = jobs.firstIndex(where:{$0.id == id}) {
-                        jobs[j].state = "失败"; jobs[j].error = error.localizedDescription
+                        let detail = error.localizedDescription
+                        let temporary = ["超时","中断","NETWORK","TIMEOUT"].contains { detail.contains($0) }
+                        if UserDefaults.standard.bool(forKey:"retry"), (retries[id] ?? 0) < 2, temporary {
+                            retries[id,default:0] += 1
+                            jobs[j].state = "等待重试"
+                            try? await Task.sleep(for:.seconds(3))
+                            if !Task.isCancelled, let k = jobs.firstIndex(where:{$0.id == id}) { jobs[k].state = "等待中" }
+                        } else { jobs[j].state = "失败"; jobs[j].error = detail }
                     }
                 }
             }
@@ -283,7 +290,7 @@ struct Job: Identifiable, Codable {
         guard let i = jobs.firstIndex(where:{$0.id == id}), !jobs[i].done else { return }
         active.removeValue(forKey:id)?.cancel(); generations[id] = nil
         let file = jobs[i].media.file
-        if jobs[i].state == "下载中" { Task { _ = try? await tg.call("cancelDownloadFile",["file_id":file]) } }
+        if jobs[i].state == "下载中" && !jobs.contains(where:{$0.id != id && $0.media.file == file && $0.state == "下载中"}) { Task { _ = try? await tg.call("cancelDownloadFile",["file_id":file]) } }
         jobs[i].state = "已暂停"; save()
     }
     func resume(_ id: String) {
