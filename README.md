@@ -5,9 +5,9 @@
 | 平台 | 源码 | 获取 |
 | --- | --- | --- |
 | Android | [Kotlin / Compose](android/) | [正式 APK](https://github.com/realjuemie/TG-Local-Releases/releases/latest) |
-| iPhone / iPad | [原生 SwiftUI，iOS 17+](ios/) | [GitHub Actions 构建](https://github.com/realjuemie/TG-Local-Releases/actions/workflows/ios.yml) |
+| iPhone / iPad | [原生 SwiftUI，iOS 17+](ios/) | [已配置 IPA（需签名）](https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-iOS-unsigned.ipa) |
 
-Android 更新仍读取根目录 latest.json。iOS 使用独立的构建产物，不会触发 Android 更新。Android 大多数手机选 arm64-v8a，架构不明选 universal。
+Android 更新仍读取根目录 latest.json。iOS 读取同一清单的 ios 字段，不会触发 Android 更新。Android 大多数手机选 arm64-v8a，架构不明选 universal。
 
 ## 开发
 
