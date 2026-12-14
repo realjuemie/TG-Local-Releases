@@ -39,11 +39,11 @@ struct Jobs: View {
     @State private var filter = "全部"
     @State private var selected = Set<String>()
     @State private var confirm = false
-    var list: [Job] { store.jobs.reversed().filter { $0.hidden != true && (filter == "全部" || $0.state == filter || (filter == "进行中" && !$0.done && $0.state != "失败")) } }
+    var list: [Job] { store.jobs.reversed().filter { $0.hidden != true && (filter == "全部" || $0.state == filter || (filter == "已完成" && $0.available) || (filter == "进行中" && !$0.available && $0.state != "失败")) } }
     func day(_ job:Job) -> Date { Calendar.current.startOfDay(for:job.created ?? Date(timeIntervalSince1970:Double(job.media.date))) }
     func remove(_ files:Bool) {
         for job in list where selected.contains(job.id) {
-            if job.done && !files {
+            if job.available && !files {
                 if let i = store.jobs.firstIndex(where:{$0.id == job.id}) { store.jobs[i].hidden = true }
             } else { store.remove(job) }
         }
@@ -51,7 +51,7 @@ struct Jobs: View {
     }
     var body: some View {
         List {
-            Picker("状态",selection:$filter) { ForEach(["全部","进行中","已完成","失败"],id:\.self) { Text($0) } }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            CategoryStrip(labels:["全部","进行中","已完成","失败"],current:$filter).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             if list.isEmpty { ContentUnavailableView("暂无下载任务",systemImage:"arrow.down.circle",description:Text("从首页粘贴链接或选择聊天媒体")).listRowBackground(Color.clear) }
             ForEach(Set(list.map(day)).sorted(by:>),id:\.self) { date in
                 Section(Calendar.current.isDateInToday(date) ? "今天" : date.formatted(date:.abbreviated,time:.omitted)) {
@@ -70,18 +70,18 @@ struct Jobs: View {
                             }
                             Spacer()
                             if !selected.isEmpty { Image(systemName:selected.contains(job.id) ? "checkmark.circle.fill":"circle").foregroundStyle(.tint) }
-                            else if job.done { Image(systemName:"chevron.right").foregroundStyle(.secondary) }
+                            else if job.available { Image(systemName:"chevron.right").foregroundStyle(.secondary) }
                             else if ["已暂停","失败"].contains(job.state) { Button("继续") { store.resume(job.id) } }
                             else { Button("暂停") { store.pause(job.id) } }
                         }.buttonStyle(.borderless).contentShape(Rectangle())
                         .onTapGesture {
                             if !selected.isEmpty { if !selected.insert(job.id).inserted { selected.remove(job.id) } }
-                            else if job.done { store.focusID = job.id; store.tab = 2 }
+                            else if job.available { store.focusID = job.id; store.tab = 2 }
                         }.onLongPressGesture { selected.insert(job.id) }
                     }
                 }
             }
-        }.page("任务").canvas().onChange(of:filter) { _,_ in selected.removeAll() }
+        }.contentMargins(.horizontal,20,for:.scrollContent).contentMargins(.top,12,for:.scrollContent).page("任务").canvas().onChange(of:filter) { _,_ in selected.removeAll() }
         .toolbar {
             Menu {
                 Button("全部暂停") { for job in store.jobs where ["等待中","下载中"].contains(job.state) { store.pause(job.id) } }
@@ -117,16 +117,16 @@ struct Gallery: View {
     @State private var highlight: String?
     @State private var video: Job?
     @State private var playing: Job?
-    var items: [Job] { store.jobs.reversed().filter { $0.done && (kind == "全部" || $0.media.kind == kind) && (search.isEmpty || $0.media.title.localizedCaseInsensitiveContains(search)) } }
+    var items: [Job] { store.jobs.reversed().filter { $0.available && (kind == "全部" || $0.media.kind == kind) && (search.isEmpty || $0.media.title.localizedCaseInsensitiveContains(search)) } }
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                Picker("类别",selection:$kind) { ForEach(["全部","视频","图片","文件"],id:\.self) { Text($0) } }.pickerStyle(.segmented)
+                CategoryStrip(labels:["全部","视频","图片","文件"],current:$kind)
                 if items.isEmpty { ContentUnavailableView("暂无媒体",systemImage:"photo.stack") }
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:columns),spacing:14) {
                     ForEach(items) { job in tile(job).id(job.id) }
                 }.padding(.bottom,84)
-            }.padding(.horizontal,16)
+            }.contentMargins(.horizontal,20,for:.scrollContent).contentMargins(.top,12,for:.scrollContent)
             .task(id:store.focusID) {
                 guard let id = store.focusID else { return }
                 search = ""; kind = "全部"
@@ -178,10 +178,10 @@ struct Gallery: View {
                     }.padding(6)
                 }
             Text(job.media.title).font(.subheadline.weight(.medium)).padding(.horizontal,10)
-            HStack { Text(job.media.detail).font(.caption).foregroundStyle(.secondary); Spacer(); ShareLink(item:job.url) }.padding([.horizontal,.bottom],10)
+            HStack { Text(job.cached == true ? "仅缓存 · "+job.media.detail : job.media.detail).font(.caption).foregroundStyle(.secondary); Spacer(); if job.done { ShareLink(item:job.url) } else { Image(systemName:"lock.fill").foregroundStyle(.secondary).accessibilityLabel("仅缓存预览") } }.padding([.horizontal,.bottom],10)
         }.background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:20))
         .clipShape(RoundedRectangle(cornerRadius:20)).overlay { if highlight == job.id { RoundedRectangle(cornerRadius:20).stroke(Color.accentColor,lineWidth:3) } }
-        .onTapGesture { if choosing { toggle(job) } else if job.media.kind == "视频" { video = job } else { preview = job.url } }
+        .onTapGesture { if choosing { toggle(job) } else if job.cached == true { store.openCache(job) } else if job.media.kind == "视频" { video = job } else { preview = job.url } }
         .onLongPressGesture { choosing = true; selected.insert(job.id) }
     }
     func toggle(_ job:Job) { if !selected.insert(job.id).inserted { selected.remove(job.id) } }

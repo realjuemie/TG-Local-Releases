@@ -16,10 +16,10 @@ extension View {
     func page(_ title:String) -> some View {
         self.navigationBarTitleDisplayMode(.inline).toolbar {
             ToolbarItem(placement:.topBarLeading) {
-                HStack(spacing:9) {
-                    Image(systemName:"paperplane.fill").foregroundStyle(.tint)
-                    Text(title).font(.title3.bold())
-                }.padding(.horizontal,5)
+                HStack(spacing:10) {
+                    Image(systemName:"paperplane.fill").font(.title2.bold()).foregroundStyle(.tint)
+                    Text(title).font(.system(size:25,weight:.bold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.82)
+                }.frame(minHeight:44,alignment:.leading)
             }
         }
     }
@@ -135,7 +135,7 @@ struct Home: View {
                         Label(sending ? "正在解析" : "确认下载",systemImage:"arrow.down.to.line").frame(maxWidth:.infinity)
                     }.primaryGlass().disabled(links.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || sending)
                 }.padding(18).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:26))
-            }.padding(16)
+            }.padding(.horizontal,20).padding(.top,12).padding(.bottom,24)
         }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively).page("TG Local").canvas()
         .navigationDestination(isPresented:$login) { LoginScreen() }
         .navigationDestination(isPresented:$chats) { Chats() }
@@ -158,5 +158,28 @@ struct LoginScreen: View {
             }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
             Setup()
         }.canvas().navigationBarTitleDisplayMode(.inline)
+    }
+}
+struct CategoryStrip: View {
+    let labels: [String]
+    @Binding var current: String
+    @Namespace private var indicator
+    var body: some View {
+        HStack(spacing:0) {
+            ForEach(labels,id:\.self) { label in
+                Button {
+                    withAnimation(.snappy(duration:0.28)) { current = label }
+                } label: {
+                    Text(label).font(.system(size:labels.count > 4 ? 15 : 16,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.76).frame(maxWidth:.infinity,minHeight:44)
+                        .foregroundStyle(current == label ? Color.accentColor : Color.secondary)
+                        .background {
+                            if current == label {
+                                Capsule().fill(Color.accentColor.opacity(0.15)).matchedGeometryEffect(id:"selection",in:indicator)
+                            }
+                        }.contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(current == label ? .isSelected : [])
+            }
+        }.padding(4).glassPanel(26).padding(.bottom,12)
     }
 }

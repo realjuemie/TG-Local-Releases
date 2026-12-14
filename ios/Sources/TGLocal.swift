@@ -30,6 +30,10 @@ let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
             }
             .tint(palette[min(max(0,accent),palette.count-1)])
             .task { await store.checkUpdate() }
+            .fullScreenCover(item:$store.reading) { job in
+                if job.media.kind == "视频" { PlayerScreen(job:job) }
+                else { CachedPicture(job:job) }
+            }
             .sheet(item:$store.update) { UpdatePanel(release:$0) }
             .environmentObject(store)
             .preferredColorScheme(appearance == 0 ? nil : appearance == 1 ? .light : .dark)
@@ -37,7 +41,7 @@ let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
             .blur(radius:phase == .inactive && lock ? 20 : 0)
             .onChange(of:phase) { _,new in
                 if new == .active { Task { await store.checkUpdate() } }
-                if new == .background { store.save(); if lock { store.locked = true } }
+                if new == .background { store.reading = nil; store.save(); if lock { store.locked = true } }
             }
             .alert("TG Local",isPresented:Binding(get:{ !store.notice.isEmpty && !store.locked },set:{ if !$0 { store.notice = "" } })) {
                 Button("好") { store.notice = "" }
@@ -97,13 +101,23 @@ struct Setup: View {
 
 struct LocalCover: View {
     let job: Job
+    @EnvironmentObject var store: Store
+    @State private var thumbnail = 0
     @State private var cover: UIImage?
     var body: some View {
         ZStack {
             Color.secondary.opacity(0.1)
-            if let cover { Image(uiImage:cover).resizable().scaledToFit() }
+            if job.cached == true { Thumbnail(file:thumbnail,symbol:job.media.kind == "视频" ? "play.fill" : "photo") }
+            else if let cover { Image(uiImage:cover).resizable().scaledToFit() }
             else { Image(systemName:"doc.fill").font(.largeTitle) }
         }.task(id:job.id) {
+            if job.cached == true {
+                thumbnail = 0
+                let message = try? await store.tg.call("getMessage",["chat_id":job.media.chat,"message_id":job.media.message])
+                if let message, let media = Media(message), media.id == job.id, !Task.isCancelled { thumbnail = media.thumb }
+                return
+            }
+            guard job.done else { return }
             let request = QLThumbnailGenerator.Request(fileAt:job.url,size:CGSize(width:600,height:400),scale:1,representationTypes:.thumbnail)
             cover = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request).uiImage
         }
@@ -174,8 +188,28 @@ struct Preferences: View {
                 }
             }
             if store.ready { Button("退出 Telegram",role:.destructive) { confirm = true } }
-        }.page("设置").canvas().confirmationDialog("确定退出 Telegram？",isPresented:$confirm) {
+        }.contentMargins(.horizontal,20,for:.scrollContent).contentMargins(.top,12,for:.scrollContent).page("设置").canvas().confirmationDialog("确定退出 Telegram？",isPresented:$confirm) {
             Button("退出登录",role:.destructive) { store.perform { try await store.tg.call("logOut") } }
+        }
+    }
+}
+struct CachedPicture: View {
+    let job: Job
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failed = false
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let image { Image(uiImage:image).resizable().scaledToFit() }
+            else if failed { Text("图片暂时不可用").foregroundStyle(.white) }
+            else { ProgressView() }
+        }.overlay(alignment:.topTrailing) {
+            Button { dismiss() } label: { Image(systemName:"xmark").padding(14).glassPanel(24) }.padding()
+        }.preferredColorScheme(.dark).task {
+            let path = job.url.path
+            image = await Task.detached { UIImage(contentsOfFile:path) }.value
+            failed = image == nil
         }
     }
 }
