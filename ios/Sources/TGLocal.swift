@@ -117,6 +117,8 @@ struct Preferences: View {
     @AppStorage("lock") var lock = false
     @AppStorage("accent") var accent = 0
     @State private var group = ""
+    @AppStorage("autoClean") var autoClean = true
+    @AppStorage("cacheMB") var cacheMB = 20
     @State private var confirm = false
     var body: some View {
         List {
@@ -131,6 +133,13 @@ struct Preferences: View {
                         if lock { Button("立即锁定") { store.locked = true } }
                     }.navigationTitle("隐私与应用锁")
                 } label: { Label("隐私与应用锁",systemImage:"lock.shield") }
+                Toggle(isOn:$autoClean) { Label("缩略图自动清理",systemImage:"photo.stack") }
+                    .onChange(of:autoClean) { _,value in if value { store.trimSoon() } else { store.cleanup?.cancel() } }
+                Picker(selection:$cacheMB) {
+                    ForEach([10,20,50,100,200,500],id:\.self) { Text("\($0) MB") }
+                } label: { Label("缩略图缓存上限",systemImage:"internaldrive") }
+                .onChange(of:cacheMB) { _,_ in store.trimSoon() }
+                Button { store.perform { try await store.trim(true) } } label: { Label("立即清理缩略图",systemImage:"trash") }.disabled(!store.ready)
                 Button { Task { await store.checkUpdate(manual:true) } } label: {
                     HStack {
                         Label("软件更新",systemImage:"arrow.triangle.2.circlepath").foregroundStyle(.primary)

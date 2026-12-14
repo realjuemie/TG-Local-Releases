@@ -100,6 +100,22 @@ struct Job: Identifiable, Codable {
             }
         } else { pump() }
     }
+    var cleanup: Task<Void,Never>?
+    func trimSoon() {
+        guard UserDefaults.standard.object(forKey:"autoClean") as? Bool != false else { return }
+        cleanup?.cancel()
+        cleanup = Task {
+            do { try await Task.sleep(for:.seconds(3)); try await self.trim(false) } catch {}
+        }
+    }
+    func trim(_ all:Bool) async throws {
+        guard ready else { throw Problem("请先登录") }
+        let limit = UserDefaults.standard.integer(forKey:"cacheMB")
+        let bytes = all ? 0 : (limit > 0 ? limit : 20)*1048576
+        try await tg.call("optimizeStorage",["size":bytes,"ttl":Int32.max,"count":Int32.max,
+            "immunity_delay":0,"file_types":[["@type":"fileTypeThumbnail"]],"chat_limit":0])
+        if all { notice = "已清理可删除的缩略图缓存" }
+    }
     var account = 0
     var active: [String:Task<Void,Never>] = [:]
     var generations: [String:UUID] = [:]

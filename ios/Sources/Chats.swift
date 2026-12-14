@@ -14,7 +14,7 @@ struct Thumbnail: View {
             image = nil
             guard file > 0 else { return }
             let result = try? await store.tg.call("downloadFile",["file_id":file,"priority":2,"synchronous":true])
-            if let path = result?.obj("local").str("path"), !Task.isCancelled { image = UIImage(contentsOfFile:path) }
+            if let path = result?.obj("local").str("path"), !Task.isCancelled { image = UIImage(contentsOfFile:path); store.trimSoon() }
         }
     }
 }
@@ -104,13 +104,28 @@ struct Browser: View {
     @State private var message = ""
     @State private var more = true
     @State private var page = 0
+    @State private var sort = "最新优先"
+    @State private var minutes = 0
+    @State private var megabytes = 0
+    @State private var filterOpen = false
+    @State private var date = Date()
+    @State private var anchor = 0
+    var visibleRows: [Media] {
+        let matches = rows.filter { $0.seconds >= minutes*60 && $0.size >= megabytes*1048576 }
+        switch sort {
+        case "最早优先": return matches.sorted { $0.date < $1.date }
+        case "文件最大": return matches.sorted { $0.size > $1.size }
+        case "时长最长": return matches.sorted { $0.seconds > $1.seconds }
+        default: return matches.sorted { $0.date > $1.date }
+        }
+    }
     var body: some View {
         ScrollView {
             Picker("类别",selection:$kind) {
                 ForEach(["全部","视频","图片","文件"],id:\.self) { Text($0) }
             }.pickerStyle(.segmented)
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:2),spacing:16) {
-                ForEach(rows) { m in
+                ForEach(visibleRows) { m in
                     Button {
                         if !selected.insert(m.id).inserted { selected.remove(m.id) }
                     } label: {
@@ -134,11 +149,33 @@ struct Browser: View {
         }.padding(.horizontal)
         .canvas().navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:"搜索消息")
+        .sheet(isPresented:$filterOpen) {
+            NavigationStack {
+                Form {
+                    Section("仅筛选已加载的媒体") {
+                        Picker("排序",selection:$sort) { ForEach(["最新优先","最早优先","文件最大","时长最长"],id:\.self) { Text($0) } }
+                        Stepper("最短 \(minutes) 分钟",value:$minutes,in:0...240)
+                        Stepper("最小 \(megabytes) MB",value:$megabytes,in:0...5000,step:5)
+                        Button("重置") { minutes = 0; megabytes = 0; sort = "最新优先"; anchor = 0; token = UUID() }
+                    }
+                    DatePicker("日期",selection:$date,in:...Date(),displayedComponents:.date)
+                    Button("跳转到该日期") {
+                        filterOpen = false
+                        store.perform {
+                            let end = Calendar.current.startOfDay(for:date).addingTimeInterval(86399)
+                            let m = try await store.tg.call("getChatMessageByDate",["chat_id":chat.id,"date":Int(end.timeIntervalSince1970)])
+                            anchor = m.num("id"); query = ""; token = UUID()
+                        }
+                    }
+                }.navigationTitle("筛选媒体").toolbar { Button("完成") { filterOpen = false } }
+            }.presentationDetents([.medium,.large])
+        }
         .toolbar {
-            Button { token = UUID() } label: { Image(systemName:"arrow.clockwise") }
+            Button { filterOpen = true } label: { Image(systemName:"line.3.horizontal.decrease") }
+            Button { anchor = 0; token = UUID() } label: { Image(systemName:"arrow.clockwise") }
             Menu {
-                Button("全选已显示") { selected = Set(rows.map(\.id)) }
-                Button("反选") { selected = Set(rows.map(\.id)).subtracting(selected) }
+                Button("全选已显示") { selected = Set(visibleRows.map(\.id)) }
+                Button("反选") { selected = Set(visibleRows.map(\.id)).subtracting(selected) }
                 Button("取消选择") { selected.removeAll() }
             } label: { Image(systemName:"checkmark.circle") }
         }
@@ -156,21 +193,23 @@ struct Browser: View {
             }
         }
         .task(id:"\(kind)-\(query)-\(token)-\(page)") {
-            await load(reset:true)
+            await load()
         }
+        .onChange(of:minutes) { _,_ in selected.removeAll() }
+        .onChange(of:megabytes) { _,_ in selected.removeAll() }
         .onChange(of:kind) { _,_ in selected.removeAll() }
         .onChange(of:query) { _,_ in selected.removeAll() }
     }
     @State private var previousKey = ""
     @State private var previousPage = 0
-    func load(reset: Bool) async {
+    func load() async {
         let key = "\(kind)-\(query)-\(token)"
         let append = key == previousKey && page > previousPage
         busy = true; message = ""
         defer { if !Task.isCancelled { busy = false } }
         do {
             try await Task.sleep(for:.milliseconds(260))
-            var start = append ? cursor : 0
+            var start = append ? cursor : anchor
             var result: [Media] = append ? rows : []
             var seen = Set(result.map(\.id))
             let before = result.count
