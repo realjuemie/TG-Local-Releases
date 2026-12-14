@@ -1,0 +1,26 @@
+name: SwiftUI IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+      - run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TGLocal-iOS-unsigned
+          path: ios/TGLocal-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7

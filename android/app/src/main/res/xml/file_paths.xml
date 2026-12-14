@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path
+        name="internal_downloads"
+        path="downloads/" />
+    <cache-path
+        name="app_updates"
+        path="updates/" />
+    <!-- Individual read grants for user-requested document previews only.
+         Never expose the sibling TDLib account database. -->
+    <files-path
+        name="telegram_media_preview"
+        path="tdlib/files/" />
+    <external-files-path
+        name="external_downloads"
+        path="Download/TG Local/" />
+</paths>

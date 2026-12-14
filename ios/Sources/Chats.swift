@@ -1,0 +1,189 @@
+import SwiftUI
+
+struct Thumbnail: View {
+    @EnvironmentObject var store: Store
+    let file: Int
+    let symbol: String
+    @State private var image: UIImage?
+    var body: some View {
+        ZStack {
+            Color.accentColor.opacity(0.10)
+            if let image { Image(uiImage:image).resizable().scaledToFit() }
+            else { Image(systemName:symbol).foregroundStyle(Color.accentColor) }
+        }.task(id:file) {
+            image = nil
+            guard file > 0 else { return }
+            let result = try? await store.tg.call("downloadFile",["file_id":file,"priority":2,"synchronous":true])
+            if let path = result?.obj("local").str("path"), !Task.isCancelled { image = UIImage(contentsOfFile:path) }
+        }
+    }
+}
+
+struct Chats: View {
+    @EnvironmentObject var store: Store
+    @State private var rows = [Chat]()
+    @State private var type = "全部"
+    @State private var query = ""
+    @State private var count = 80
+    @State private var busy = false
+    @State private var error = ""
+    @State private var refresh = UUID()
+    var body: some View {
+        List {
+            Picker("类型",selection:$type) {
+                ForEach(["全部","群聊","频道","私聊","机器人"],id:\.self) { Text($0) }
+            }.pickerStyle(.segmented)
+            if busy { ProgressView() }
+            if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
+            ForEach(rows.filter { type == "全部" || type == $0.category }) { row in
+                NavigationLink { Browser(chat:row) } label: {
+                    HStack(spacing:12) {
+                        Thumbnail(file:row.avatar,symbol:"person.fill").frame(width:48,height:48).clipShape(Circle())
+                        VStack(alignment:.leading) {
+                            Text(row.title).font(.headline)
+                            Text(row.category).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if !busy { Button("载入更多聊天") { count += 80 } }
+        }
+        .navigationTitle("选择聊天").searchable(text:$query,prompt:"名称或用户名")
+        .refreshable { refresh = UUID() }
+        .task(id:"\(query)-\(count)-\(refresh)") {
+            busy = true; error = ""
+            defer { if !Task.isCancelled { busy = false } }
+            do {
+                try await Task.sleep(for:.milliseconds(280))
+                var ids = [Int]()
+                if query.isEmpty {
+                    for list in ["chatListMain","chatListArchive"] {
+                        let args: JSON = ["chat_list":["@type":list],"limit":count]
+                        _ = try? await store.tg.call("loadChats",args)
+                        let result = try await store.tg.call("getChats",args)
+                        ids += result["chat_ids"] as? [Int] ?? []
+                    }
+                } else {
+                    for method in ["searchChats","searchChatsOnServer"] {
+                        let result = try await store.tg.call(method,["query":query,"limit":count])
+                        ids += result["chat_ids"] as? [Int] ?? []
+                    }
+                }
+                var seen = Set<Int>()
+                var result = [Chat]()
+                for id in ids where seen.insert(id).inserted {
+                    try Task.checkCancellation()
+                    guard let c = try? await store.tg.call("getChat",["chat_id":id]) else { continue }
+                    let t = c.obj("type")
+                    var category = t["is_channel"] as? Bool == true ? "频道" : "群聊"
+                    if t.type == "chatTypePrivate" {
+                        let u = try? await store.tg.call("getUser",["user_id":t.num("user_id")])
+                        category = u?.obj("type").type == "userTypeBot" ? "机器人" : "私聊"
+                    } else if t.type == "chatTypeSecret" { continue }
+                    result.append(Chat(id:id,title:c.str("title"),category:category,avatar:c.obj("photo").obj("small").num("id")))
+                }
+                try Task.checkCancellation()
+                rows = result
+                if rows.isEmpty { error = "未找到聊天，请刷新或重新搜索" }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+}
+
+struct Browser: View {
+    @EnvironmentObject var store: Store
+    let chat: Chat
+    @State private var rows = [Media]()
+    @State private var selected = Set<String>()
+    @State private var kind = "全部"
+    @State private var query = ""
+    @State private var cursor = 0
+    @State private var token = UUID()
+    @State private var busy = false
+    @State private var sending = false
+    @State private var message = ""
+    @State private var more = true
+    @State private var page = 0
+    var body: some View {
+        ScrollView {
+            Picker("类别",selection:$kind) {
+                ForEach(["全部","视频","图片","文件"],id:\.self) { Text($0) }
+            }.pickerStyle(.segmented)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:2),spacing:16) {
+                ForEach(rows) { m in
+                    Button {
+                        if !selected.insert(m.id).inserted { selected.remove(m.id) }
+                    } label: {
+                        VStack(alignment:.leading) {
+                            Thumbnail(file:m.thumb,symbol:m.kind == "视频" ? "play.fill" : "doc.fill")
+                                .frame(height:132).clipShape(RoundedRectangle(cornerRadius:14))
+                                .overlay(alignment:.topTrailing) {
+                                    Image(systemName:selected.contains(m.id) ? "checkmark.circle.fill" : "circle")
+                                        .font(.title2).foregroundStyle(.white,Color.accentColor).shadow(radius:3).padding(8)
+                                }
+                            Text(m.caption.isEmpty ? m.title : m.caption).font(.subheadline).lineLimit(3)
+                            Text(m.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }
+            if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+            if busy { ProgressView() }
+            else if more { Button("加载更多") { page += 1 }.padding() }
+        }.padding(.horizontal)
+        .navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
+        .searchable(text:$query,prompt:"搜索消息")
+        .toolbar { Button { token = UUID() } label: { Image(systemName:"arrow.clockwise") } }
+        .safeAreaInset(edge:.bottom) {
+            if !selected.isEmpty {
+                Button("下载所选 \(selected.count) 项") {
+                    sending = true
+                    let snapshot = rows.filter { selected.contains($0.id) }
+                    store.perform {
+                        defer { sending = false }
+                        try await store.enqueue(snapshot,premium:true)
+                        selected.subtract(snapshot.map(\.id))
+                    }
+                }.buttonStyle(.borderedProminent).controlSize(.large).disabled(sending).padding()
+            }
+        }
+        .task(id:"\(kind)-\(query)-\(token)-\(page)") {
+            await load(reset:true)
+        }
+        .onChange(of:kind) { _,_ in selected.removeAll() }
+        .onChange(of:query) { _,_ in selected.removeAll() }
+    }
+    @State private var previousKey = ""
+    @State private var previousPage = 0
+    func load(reset: Bool) async {
+        let key = "\(kind)-\(query)-\(token)"
+        let append = key == previousKey && page > previousPage
+        busy = true; message = ""
+        defer { if !Task.isCancelled { busy = false } }
+        do {
+            try await Task.sleep(for:.milliseconds(260))
+            var start = append ? cursor : 0
+            var result: [Media] = append ? rows : []
+            var seen = Set(result.map(\.id))
+            let before = result.count
+            let filter = ["视频":"Video","图片":"Photo","文件":"Document"][kind]
+            for _ in 0..<8 {
+                var args: JSON = ["chat_id":chat.id,"limit":60,"from_message_id":start,"query":query]
+                if let filter { args["filter"] = ["@type":"searchMessagesFilter"+filter] }
+                let history = filter == nil && query.isEmpty
+                let response = try await store.tg.call(history ? "getChatHistory" : "searchChatMessages",args)
+                try Task.checkCancellation()
+                let messages = response["messages"] as? [JSON] ?? []
+                for m in messages.compactMap(Media.init) where seen.insert(m.id).inserted { result.append(m) }
+                let next = history ? (messages.last?.num("id") ?? 0) : response.num("next_from_message_id")
+                if next == start || next == 0 { start = 0; break }
+                start = next
+                if result.count - before >= 20 { break }
+            }
+            rows = result; cursor = start; more = start != 0
+            selected.formIntersection(seen)
+            previousKey = key; previousPage = page
+            if result.isEmpty { message = more ? "本段没有媒体，可继续加载" : "没有匹配的媒体" }
+        } catch { if !Task.isCancelled { message = error.localizedDescription } }
+    }
+}

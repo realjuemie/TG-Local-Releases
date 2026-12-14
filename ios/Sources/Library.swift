@@ -1,0 +1,242 @@
+import SwiftUI
+import LocalAuthentication
+import AVFoundation
+import CryptoKit
+
+struct Chat: Identifiable, Hashable {
+    let id: Int
+    let title, category: String
+    let avatar: Int
+}
+struct Media: Identifiable, Codable, Hashable {
+    let chat, message, file, thumb, size, seconds, date: Int
+    let kind, title, caption: String
+    var id: String { "\(chat)_\(message)" }
+    var detail: String {
+        [kind, seconds > 0 ? String(format:"%d:%02d",seconds/60,seconds%60) : "",
+         size > 0 ? ByteCountFormatter.string(fromByteCount:Int64(size),countStyle:.file) : ""]
+            .filter { !$0.isEmpty }.joined(separator:" · ")
+    }
+    init?(_ value: JSON) {
+        let c = value.obj("content")
+        guard c["is_secret"] as? Bool != true, value.num("chat_id") != 0, value.num("id") != 0 else { return nil }
+        let info, data: JSON
+        let ext: String
+        switch c.type {
+        case "messagePhoto":
+            let sizes = (c.obj("photo")["sizes"] as? [JSON] ?? []).sorted { $0.num("width") < $1.num("width") }
+            info = c.obj("photo"); data = sizes.last?.obj("photo") ?? [:]
+            thumb = sizes.count > 1 ? sizes.first!.obj("photo").num("id") : 0
+            kind = "图片"; ext = "jpg"
+        case "messageVideo", "messageAnimation", "messageDocument":
+            let key = c.type == "messageDocument" ? "document" : c.type == "messageVideo" ? "video" : "animation"
+            info = c.obj(key); data = info.obj(key)
+            thumb = info.obj("thumbnail").obj("file").num("id")
+            kind = key == "document" ? "文件" : "视频"
+            ext = key == "document" ? "bin" : "mp4"
+        default: return nil
+        }
+        guard data.num("id") > 0 else { return nil }
+        file = data.num("id"); size = max(data.num("size"),data.num("expected_size"))
+        chat = value.num("chat_id"); message = value.num("id"); date = value.num("date")
+        seconds = info.num("duration"); caption = c.obj("caption").str("text")
+        let name = (info.str("file_name") as NSString).lastPathComponent
+        title = name.isEmpty ? "\(kind)-\(message).\(ext)" : name
+    }
+}
+
+struct Job: Identifiable, Codable {
+    var media: Media
+    var id: String { media.id }
+    var state = "等待中"
+    var bytes = 0
+    var error = ""
+    var filename = ""
+    var url: URL { URL.documentsDirectory.appending(path:filename) }
+    var done: Bool { !filename.isEmpty }
+}
+
+@MainActor final class Store: ObservableObject {
+    let tg = Telegram()
+    @Published var auth = "setup"
+    @Published var name = ""
+    @Published var avatar = 0
+    @Published var tier = 0
+    @Published var status = "尚未验证"
+    @Published var notice = ""
+    @Published var jobs: [Job] = []
+    @Published var locked = UserDefaults.standard.bool(forKey:"lock")
+    @Published var checking = false
+    var config = Vault.read()
+    var account = 0
+    var active: [String:Task<Void,Never>] = [:]
+    var generations: [String:UUID] = [:]
+    var index: URL { URL.applicationSupportDirectory.appending(path:"library-\(account).json") }
+    var ready: Bool { auth == "authorizationStateReady" }
+    init() {
+        tg.update = { [weak self] event in self?.event(event) }
+        if config.num("api_id") > 0 { start() }
+    }
+    func start() {
+        auth = "连接中"
+        tg.start()
+    }
+    func perform(_ block: @escaping @MainActor () async throws -> Void) {
+        Task { do { try await block() } catch is CancellationError {} catch { notice = error.localizedDescription } }
+    }
+    func event(_ e: JSON) {
+        switch e.type {
+        case "updateAuthorizationState":
+            auth = e.obj("authorization_state").type
+            switch auth {
+            case "authorizationStateWaitTdlibParameters": parameters()
+            case "authorizationStateReady":
+                perform { [self] in
+                    let me = try await tg.call("getMe")
+                    guard ready else { return }
+                    account = me.num("id")
+                    name = me.str("first_name")+" "+me.str("last_name")
+                    avatar = me.obj("profile_photo").obj("small").num("id")
+                    if let data = try? Data(contentsOf:index) {
+                        jobs = try JSONDecoder().decode([Job].self,from:data)
+                        for i in jobs.indices where !jobs[i].done { jobs[i].state = "已暂停" }
+                    }
+                    try await verify()
+                }
+            case "authorizationStateLoggingOut", "authorizationStateClosed":
+                tier = 0
+                for key in Array(active.keys) { pause(key) }
+                jobs = []; account = 0; tier = 0; name = ""; avatar = 0
+            default: break
+            }
+        case "updateFile":
+            let f = e.obj("file")
+            if let i = jobs.firstIndex(where: { $0.media.file == f.num("id") && $0.state == "下载中" }) {
+                jobs[i].bytes = f.obj("local").num("downloaded_size")
+            }
+        default: break
+        }
+    }
+    func parameters() {
+        perform { [self] in
+            let folder = URL.applicationSupportDirectory.appending(path:"Telegram",directoryHint:.isDirectory)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            try await tg.call("setTdlibParameters",["api_id":config.num("api_id"),"api_hash":config.str("api_hash"),
+                "database_directory":folder.path,"files_directory":URL.cachesDirectory.appending(path:"TD").path,
+                "use_file_database":true,"use_chat_info_database":true,"use_message_database":true,
+                "system_language_code":"zh","device_model":UIDevice.current.model,
+                "system_version":UIDevice.current.systemVersion,"application_version":"2.2.0"])
+        }
+    }
+    func verify() async throws {
+        guard !checking, ready, account != 0 else { throw Problem("请稍候再验证") }
+        checking = true
+        defer { checking = false }
+        let user = account
+        tier = 0; status = "正在验证"
+        do {
+            let group = try await tg.call("checkChatInviteLink",["invite_link":config.str("group")],timeout:10)
+            let digest = SHA256.hash(data:Data(String(group.num("chat_id")).utf8)).map { String(format:"%02X",$0) }.joined()
+            guard digest == "F5B44125DA4AB3DBC9C08F83B8AEE00FCE50245F1B479B8645CC823AD56C1B60" else { throw Problem("请先加入验证群") }
+            let member = try await tg.call("getChatMember",["chat_id":group.num("chat_id"),
+                "member_id":["@type":"messageSenderUser","user_id":user] as JSON],timeout:10)
+            let s = member.obj("status")
+            guard ready, account == user, ["chatMemberStatusMember","chatMemberStatusAdministrator"].contains(s.type)
+                || s["is_member"] as? Bool == true else { throw Problem("请先加入验证群") }
+            tier = member.str("tag").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? 1 : 2
+            status = tier == 2 ? "高级会员" : "普通会员"
+        } catch { status = "验证未通过"; throw error }
+    }
+    func save() {
+        guard account != 0 else { return }
+        do { try JSONEncoder().encode(jobs).write(to:index,options:[.atomic,.completeFileProtection]) }
+        catch { notice = "无法保存任务记录" }
+    }
+    func enqueue(_ media: [Media], premium: Bool) async throws {
+        try await verify()
+        guard !premium || tier == 2 else { throw Problem("此功能仅限高级会员") }
+        var added = 0
+        for m in media where !jobs.contains(where: { $0.id == m.id }) {
+            jobs.append(Job(media:m)); added += 1
+        }
+        save(); pump()
+        notice = added == 0 ? "没有可新增的任务" : "已添加 \(added) 项，重复项已跳过"
+    }
+    func links(_ text: String) async throws {
+        let urls = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !urls.isEmpty, urls.count <= 100, urls.allSatisfy({ URL(string:$0)?.host?.lowercased() == "t.me" && URL(string:$0)?.scheme == "https" }) else { throw Problem("请输入 1 至 100 条 https://t.me/ 消息链接") }
+        try await verify()
+        var items = [Media]()
+        for url in urls {
+            let result = try await tg.call("getMessageLinkInfo",["url":url])
+            if let m = Media(result.obj("message")) { items.append(m) }
+        }
+        guard !items.isEmpty else { throw Problem("没有找到支持的媒体") }
+        try await enqueue(items,premium:false)
+    }
+    func pump() {
+        guard tier > 0, ready else { return }
+        let limit = max(1,UserDefaults.standard.integer(forKey:"parallel"))
+        for job in jobs where job.state == "等待中" && active.count < limit {
+            let id = job.id, token = UUID(), user = account
+            guard active[id] == nil else { continue }
+            generations[id] = token
+            active[id] = Task { [self] in
+                defer {
+                    if generations[id] == token { active[id] = nil; generations[id] = nil; save(); pump() }
+                }
+                do {
+                    let args: JSON = ["chat_id":job.media.chat,"message_id":job.media.message]
+                    let message = try await tg.call("getMessage",args)
+                    let rights = try await tg.call("getMessageProperties",args)
+                    guard rights["can_be_saved"] as? Bool == true else { throw Problem("此消息不允许保存") }
+                    guard let m = Media(message) else { throw Problem("媒体不可用") }
+                    try Task.checkCancellation()
+                    guard let i = jobs.firstIndex(where:{$0.id == id}), account == user else { return }
+                    jobs[i].media = m; jobs[i].state = "下载中"; jobs[i].error = ""
+                    let result = try await tg.call("downloadFile",["file_id":m.file,"priority":20,"synchronous":true],timeout:7200)
+                    try Task.checkCancellation()
+                    let local = result.obj("local")
+                    guard local["is_downloading_completed"] as? Bool == true else { throw Problem("下载中断") }
+                    let name = UUID().uuidString + "_"+String(m.title.suffix(55))
+                    let destination = URL.documentsDirectory.appending(path:name)
+                    let source = URL(fileURLWithPath:local.str("path"))
+                    try await Task.detached { try FileManager.default.copyItem(at:source,to:destination) }.value
+                    guard !Task.isCancelled, account == user, let j = jobs.firstIndex(where:{$0.id == id}) else {
+                        try? FileManager.default.removeItem(at:destination); return
+                    }
+                    jobs[j].filename = name; jobs[j].state = "已完成"
+                } catch {
+                    if !Task.isCancelled, let j = jobs.firstIndex(where:{$0.id == id}) {
+                        jobs[j].state = "失败"; jobs[j].error = error.localizedDescription
+                    }
+                }
+            }
+        }
+    }
+    func pause(_ id: String) {
+        guard let i = jobs.firstIndex(where:{$0.id == id}), !jobs[i].done else { return }
+        active.removeValue(forKey:id)?.cancel(); generations[id] = nil
+        let file = jobs[i].media.file
+        if jobs[i].state == "下载中" { Task { _ = try? await tg.call("cancelDownloadFile",["file_id":file]) } }
+        jobs[i].state = "已暂停"; save()
+    }
+    func resume(_ id: String) {
+        perform { [self] in
+            try await verify()
+            if let i = jobs.firstIndex(where:{$0.id == id && !$0.done}) { jobs[i].state = "等待中"; pump() }
+        }
+    }
+    func remove(_ job: Job) {
+        do {
+            if job.done && FileManager.default.fileExists(atPath:job.url.path) { try FileManager.default.removeItem(at:job.url) }
+            pause(job.id); jobs.removeAll { $0.id == job.id }; save()
+        } catch { notice = error.localizedDescription }
+    }
+    func identify(_ success: @escaping () -> Void) {
+        let ctx = LAContext()
+        ctx.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"验证身份以访问 TG Local") { ok,_ in
+            DispatchQueue.main.async { if ok { success() } }
+        }
+    }
+}

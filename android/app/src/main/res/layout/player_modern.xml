@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original TG Local skin for GSYVideoPlayer's documented view contract. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
+    <RelativeLayout android:id="@id/surface_container" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:clickable="true" />
+    <RelativeLayout android:id="@id/thumb" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
+    <LinearLayout android:id="@id/layout_top" android:layout_width="match_parent" android:layout_height="64dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/player_top_shade" android:paddingHorizontal="8dp">
+        <ImageView android:id="@id/back" android:layout_width="48dp" android:layout_height="48dp" android:padding="13dp" android:src="@drawable/video_back" android:contentDescription="@string/player_close" />
+        <TextView android:id="@id/title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="15sp" android:maxLines="1" android:ellipsize="end" android:paddingHorizontal="8dp" />
+        <ImageView android:id="@+id/player_lock" android:layout_width="48dp" android:layout_height="48dp" android:padding="14dp" android:src="@drawable/player_lock_icon" android:contentDescription="@string/player_lock" android:background="?android:attr/selectableItemBackgroundBorderless" />
+        <ImageView android:id="@+id/player_more" android:layout_width="48dp" android:layout_height="48dp" android:padding="14dp" android:src="@drawable/player_more" android:contentDescription="@string/player_more" android:background="?android:attr/selectableItemBackgroundBorderless" />
+    </LinearLayout>
+    <LinearLayout android:id="@id/layout_bottom" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_alignParentBottom="true" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingTop="16dp" android:paddingBottom="8dp" android:background="@drawable/player_bottom_shade">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="24dp" android:gravity="center_vertical">
+            <TextView android:id="@id/current" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/player_zero_time" android:textColor="#FFFFFF" android:textSize="12sp" />
+            <TextView android:id="@id/total" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/player_zero_time" android:textColor="#BBFFFFFF" android:textSize="12sp" />
+        </LinearLayout>
+        <SeekBar android:id="@id/progress" android:layout_width="match_parent" android:layout_height="40dp" android:max="10000" android:paddingHorizontal="0dp" android:background="@null" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center_vertical">
+            <ImageView android:id="@+id/player_replay" android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/player_replay_ten" android:contentDescription="@string/player_back_ten" android:background="?android:attr/selectableItemBackgroundBorderless" />
+            <ImageView android:id="@id/start" android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/player_play" android:contentDescription="@string/player_toggle" />
+            <ImageView android:id="@+id/player_forward" android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/player_forward_ten" android:contentDescription="@string/player_forward_ten" android:background="?android:attr/selectableItemBackgroundBorderless" />
+            <Space android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp" />
+            <TextView android:id="@+id/player_speed" android:layout_width="56dp" android:layout_height="48dp" android:gravity="center" android:text="@string/player_speed_default" android:textColor="#FFFFFF" android:textSize="14sp" android:background="?android:attr/selectableItemBackgroundBorderless" />
+            <ImageView android:id="@+id/player_fit" android:layout_width="48dp" android:layout_height="48dp" android:padding="13dp" android:src="@drawable/player_fit_icon" android:contentDescription="@string/player_fit" android:background="?android:attr/selectableItemBackgroundBorderless" />
+            <ImageView android:id="@id/fullscreen" android:layout_width="48dp" android:layout_height="48dp" android:padding="14dp" android:src="@drawable/player_fullscreen" android:contentDescription="@string/player_rotate" />
+        </LinearLayout>
+    </LinearLayout>
+    <ProgressBar android:id="@id/bottom_progressbar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="2dp" android:layout_alignParentBottom="true" android:max="100" />
+    <ProgressBar android:id="@id/loading" android:layout_width="36dp" android:layout_height="36dp" android:layout_centerInParent="true" android:visibility="gone" />
+    <TextView android:id="@+id/player_boost" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentTop="true" android:layout_centerHorizontal="true" android:layout_marginTop="20dp" android:paddingHorizontal="14dp" android:paddingVertical="7dp" android:background="@drawable/player_feedback_bg" android:textColor="#FFFFFF" android:textSize="13sp" android:maxLines="1" android:gravity="center" android:visibility="gone" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/player_feedback" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_centerInParent="true" android:paddingHorizontal="24dp" android:paddingVertical="14dp" android:background="@drawable/player_feedback_bg" android:textColor="#FFFFFF" android:textSize="18sp" android:gravity="center" android:visibility="gone" />
+    <TextView android:id="@+id/player_unlock" android:layout_width="64dp" android:layout_height="48dp" android:layout_centerVertical="true" android:layout_alignParentEnd="true" android:layout_marginEnd="16dp" android:gravity="center" android:background="@drawable/player_feedback_bg" android:text="@string/player_unlock" android:textColor="#FFFFFF" android:textSize="14sp" android:visibility="gone" />
+    <ImageView android:id="@id/back_tiny" android:contentDescription="@null" android:importantForAccessibility="no" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" />
+    <ImageView android:id="@id/small_close" android:contentDescription="@null" android:importantForAccessibility="no" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" />
+    <ImageView android:id="@id/lock_screen" android:contentDescription="@null" android:importantForAccessibility="no" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" />
+</RelativeLayout>

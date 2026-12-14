@@ -1,0 +1,18 @@
+TG Local player integration
+
+GSYVideoPlayer 13.2.1
+Copyright (c) guoshuyu and GSYVideoPlayer contributors
+https://github.com/CarGuo/GSYVideoPlayer/tree/v13.2.1
+Source commit: a96e9253763eb344809f5cdcdb994c3deda2080f
+Licensed under Apache License 2.0 (included as GSYVideoPlayer-LICENSE.txt).
+Modules: gsyvideoplayer-java, gsyvideoplayer-exo2, gsyvideoplayer-base,
+gsyvideoplayer-androidvideocache, gsyvideoplayer-rtmp, gsyijkjava.
+The chosen playback backend is AndroidX Media3, not the IJK native decoder.
+
+AndroidX Media3 / ExoPlayer
+Copyright The Android Open Source Project and ExoPlayer contributors
+https://github.com/androidx/media
+Licensed under Apache License 2.0.
+
+TG Local provides an original player layout and gesture adapter. No Next Player,
+Findroid, or Bilibili source, icons or branding are included in this integration.
