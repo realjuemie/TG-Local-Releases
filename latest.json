@@ -1,48 +1,48 @@
 {
-  "version": "2.2.0",
-  "version_code": 226,
-  "release_url": "https://github.com/realjuemie/TG-Local-Releases/releases/tag/v2.2.0",
-  "notes": "修复了一些已知问题。\n优化了视频播放、媒体管理和下载体验。",
+  "version": "2.2.2",
+  "version_code": 227,
+  "release_url": "https://github.com/realjuemie/TG-Local-Releases/releases/tag/v2.2.2",
+  "notes": "Android 与 iOS 统一版本号和下载入口。安卓用户可继续使用原有安装包架构。",
   "ios": {
-    "version": "2.2.1",
-    "build": 4,
-    "notes": "重新设计首页与设置，新增流光下载按钮。视频使用系统播放器，媒体库支持多选分享。",
-    "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/ios-v2.2.1/TG-Local-2.2.1-iOS-unsigned.ipa",
-    "size": 13719650,
-    "sha256": "EC7ED67A89DD8340E302869685A15CD929EB63EEC1C2B02181897D6862A9A89D"
+    "version": "2.2.2",
+    "build": 8,
+    "notes": "优化任务多选和左滑删除，改进原生播放器、聊天搜索和应用锁体验。",
+    "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-iOS-unsigned.ipa",
+    "size": 14140640,
+    "sha256": "4A14E8B843494ACBDE5AF86EBF97F2024FE6D5652D86B053122943CBE6AAAD01"
   },
   "assets": {
-    "arm64-v8a": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-armeabi-v7a.apk",
-    "universal": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-universal.apk",
-    "x86_64": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-x86_64.apk",
-    "x86": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-x86.apk"
+    "arm64-v8a": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-armeabi-v7a.apk",
+    "universal": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-universal.apk",
+    "x86_64": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-x86_64.apk",
+    "x86": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-x86.apk"
   },
   "assets_v2": {
     "arm64-v8a": {
-      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-arm64-v8a.apk",
+      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-arm64-v8a.apk",
       "size": 44103930,
-      "sha256": "539972AFD95CB308B3904F219ECC03B2C1249D16A93C933F83378503B606111C"
+      "sha256": "A25C92CE7650CD3D46154EC0AC3615BC57368356689765EEEB2249DBBDDA65A7"
     },
     "armeabi-v7a": {
-      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-armeabi-v7a.apk",
+      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-armeabi-v7a.apk",
       "size": 37535480,
-      "sha256": "101E9791D933CF27D74FCDF19DD8940F021CF9B5D205BE4B4630587D54BFC55C"
+      "sha256": "15C13F03F99CA1183D747CD355EBEDD858037EFD2BDA9B343588CE53B02F65AE"
     },
     "universal": {
-      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-universal.apk",
+      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-universal.apk",
       "size": 110073231,
-      "sha256": "CDE333C060BE8E1FE145A9D56738C6E4AEAB42B9E207DC431B3B7C3D90289E94"
+      "sha256": "E2261A106015EE0264181B4F66A16D7856EEE81B7BE30EAFD443F1CB14E92B46"
     },
     "x86_64": {
-      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-x86_64.apk",
+      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-x86_64.apk",
       "size": 46715601,
-      "sha256": "6C837EFFD1E6D7D8ED26D13C47D41843D1FDA7F473DCC20A9621310034E5DDC3"
+      "sha256": "9D83C9E48CB51EBB5DC91BAE765C93C7EFB0E54FC07DBF71E77BABA5344A5B6E"
     },
     "x86": {
-      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-x86.apk",
+      "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-x86.apk",
       "size": 48463440,
-      "sha256": "80CC9B6907E9EED8C24650077E59CA54964DE01F335D915DB32752D1C5432594"
+      "sha256": "16B232AA5C8B1D1DFC61086C1935351B09752B43D00AB99A0CF209BA52DA4461"
     }
   }
 }

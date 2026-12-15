@@ -24,8 +24,8 @@ android {
         applicationId = "com.tgdownloader.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 226
-        versionName = "2.2.0"
+        versionCode = 227
+        versionName = "2.2.2"
         buildConfigField("long", "AUTHORIZED_GROUP_CHAT_ID", (config("TG_GROUP_ID").toLongOrNull() ?: 0L).toString() + "L")
         buildConfigField("String", "AUTHORIZED_GROUP_INVITE_LINK", quoted("TG_GROUP_INVITE"))
         buildConfigField("int", "TELEGRAM_API_ID", (config("TG_API_ID").toIntOrNull() ?: 0).toString())
