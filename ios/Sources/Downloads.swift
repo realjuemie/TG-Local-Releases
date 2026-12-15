@@ -51,8 +51,8 @@ struct Jobs: View {
     }
     var body: some View {
         List {
-            CategoryStrip(labels:["全部","进行中","已完成","失败"],current:$filter).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-            if list.isEmpty { ContentUnavailableView("暂无下载任务",systemImage:"arrow.down.circle",description:Text("从首页粘贴链接或选择聊天媒体")).listRowBackground(Color.clear) }
+            FilterSection(labels:["全部","进行中","已完成","失败"],current:$filter)
+            if list.isEmpty { ContentUnavailableView("暂无下载任务",systemImage:"arrow.down.circle",description:Text("从首页粘贴链接或选择聊天媒体")).listRowBackground(Color.clear).listRowSeparator(.hidden) }
             let grouped = Dictionary(grouping:list,by:day)
             ForEach(grouped.keys.sorted(by:>),id:\.self) { date in
                 Section(Calendar.current.isDateInToday(date) ? "今天" : date.formatted(date:.abbreviated,time:.omitted)) {
@@ -82,7 +82,7 @@ struct Jobs: View {
                     }
                 }
             }
-        }.rhythm().page("任务").canvas().onChange(of:filter) { _,_ in selected.removeAll() }
+        }.listStyle(.insetGrouped).listSectionSpacing(12).rhythm().page("任务").canvas().onChange(of:filter) { _,_ in selected.removeAll() }
         .toolbar {
             Menu {
                 Button("全部暂停") { for job in store.jobs where ["等待中","下载中"].contains(job.state) { store.pause(job.id) } }
@@ -122,7 +122,7 @@ struct Gallery: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                CategoryStrip(labels:["全部","视频","图片","文件"],current:$kind)
+                CategoryStrip(labels:["全部","视频","图片","文件"],current:$kind).padding(.bottom,12)
                 if items.isEmpty { ContentUnavailableView("暂无媒体",systemImage:"photo.stack") }
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:Ink.gap),count:columns),spacing:Ink.gap) {
                     ForEach(items) { job in tile(job).id(job.id) }

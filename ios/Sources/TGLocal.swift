@@ -149,7 +149,9 @@ struct Preferences: View {
                     }.padding(.vertical,8)
                 }
             }
-            else { NavigationLink { LoginScreen() } label: { Label("登录 Telegram",systemImage:"paperplane.fill") } }
+            else { NavigationLink { LoginScreen() } label: {
+                Label { Text("登录 Telegram") } icon: { BrandMark(size:36).frame(width:26) }
+            } }
             Section("下载与隐私") {
                 NavigationLink { DownloadSettings() } label: { Label("下载与存储",systemImage:"slider.horizontal.3") }
                 NavigationLink {

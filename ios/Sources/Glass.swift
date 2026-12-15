@@ -1,5 +1,25 @@
 import SwiftUI
 
+struct BrandMark: View {
+    let size: CGFloat
+    var body: some View {
+        Image("Icon").renderingMode(.original).resizable().scaledToFit()
+            .frame(width:size,height:size).accessibilityHidden(true)
+    }
+}
+
+private struct PageHeading: View {
+    let title: String
+    var body: some View {
+        HStack(spacing:8) {
+            // The launcher artwork has transparent padding on all four sides.
+            BrandMark(size:40).frame(width:28)
+            Text(title).font(Ink.heading).foregroundStyle(Ink.ink)
+                .lineLimit(1).minimumScaleFactor(0.82)
+        }.frame(height:44).accessibilityAddTraits(.isHeader)
+    }
+}
+
 extension View {
     @ViewBuilder func primaryGlass() -> some View {
         if #available(iOS 26,*) { self.buttonStyle(.glassProminent).controlSize(.large) }
@@ -15,11 +35,12 @@ extension View {
     }
     func page(_ title:String) -> some View {
         self.navigationBarTitleDisplayMode(.inline).toolbar {
-            ToolbarItem(placement:.topBarLeading) {
-                HStack(spacing:10) {
-                    Image(systemName:"paperplane.fill").font(.title2.bold()).foregroundStyle(.tint)
-                    Text(title).font(Ink.heading).lineLimit(1).minimumScaleFactor(0.82)
-                }.frame(minHeight:44,alignment:.leading)
+            if #available(iOS 26,*) {
+                ToolbarItem(placement:.topBarLeading) {
+                    PageHeading(title:title)
+                }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement:.topBarLeading) { PageHeading(title:title) }
             }
         }
     }
@@ -51,18 +72,45 @@ struct AccountCards: View {
     }
 }
 
+// A transparent row in the same section as ordinary cells steals their top corners.
+private struct ClearSection<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        Section {
+            content()
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
+        }.listSectionSeparator(.hidden)
+    }
+}
+
+struct FilterSection: View {
+    let labels: [String]
+    @Binding var current: String
+    var body: some View {
+        ClearSection {
+            CategoryStrip(labels:labels,current:$current)
+        }
+    }
+}
+
 struct Profile: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
-            VStack(spacing:10) {
-                Thumbnail(file:store.avatar,symbol:"person.fill").frame(width:88,height:88).clipShape(Circle())
-                Text(store.name).font(.title2.bold()); Text(store.status).foregroundStyle(.secondary)
-            }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
-            LabeledContent("账号 ID") { Text(String(store.account)).textSelection(.enabled) }
-            if let link = URL(string:store.config.str("group")) { Link("打开验证群",destination:link) }
-            Button("刷新验证") { store.perform { try await store.verify() } }
-        }.navigationTitle("我的账号").canvas()
+            ClearSection {
+                VStack(spacing:10) {
+                    Thumbnail(file:store.avatar,symbol:"person.fill").frame(width:88,height:88).clipShape(Circle())
+                    Text(store.name).font(.title2.bold()); Text(store.status).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity).padding(.vertical,12)
+            }
+            Section {
+                LabeledContent("账号 ID") { Text(String(store.account)).textSelection(.enabled) }
+                if let link = URL(string:store.config.str("group")) { Link("打开验证群",destination:link) }
+                Button("刷新验证") { store.perform { try await store.verify() } }
+            }
+        }.listStyle(.insetGrouped).navigationTitle("我的账号").canvas()
     }
 }
 
@@ -83,7 +131,7 @@ struct Home: View {
                 else {
                     Button { login = true } label: {
                         HStack(spacing:14) {
-                            Image(systemName:"paperplane.circle.fill").font(.system(size:46)).foregroundStyle(.tint)
+                            BrandMark(size:60).frame(width:44)
                             VStack(alignment:.leading,spacing:4) {
                                 Text("登录 Telegram").font(.headline)
                                 Text("登录后开始下载").font(.subheadline).foregroundStyle(.secondary)
@@ -151,11 +199,13 @@ struct LoginScreen: View {
     @EnvironmentObject var store: Store
     var body: some View {
         Form {
-            VStack(spacing:12) {
-                Image(systemName:"paperplane.fill").font(.system(size:48)).foregroundStyle(.tint).padding(22).glassPanel(44)
-                Text("登录 Telegram").font(.title.bold())
-                Text("使用当前账号访问自己的媒体").foregroundStyle(.secondary)
-            }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
+            ClearSection {
+                VStack(spacing:12) {
+                BrandMark(size:88)
+                    Text("登录 Telegram").font(.title.bold())
+                    Text("使用当前账号访问自己的媒体").foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity).padding(.vertical,12)
+            }
             Setup()
         }.canvas().navigationBarTitleDisplayMode(.inline)
     }
@@ -181,6 +231,6 @@ struct CategoryStrip: View {
                         }.contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(current == label ? .isSelected : [])
             }
-        }.padding(4).background(Ink.paper,in:Capsule()).padding(.bottom,12)
+        }.padding(4).background(Ink.paper,in:Capsule()).clipShape(Capsule())
     }
 }

@@ -30,23 +30,25 @@ struct Chats: View {
     @State private var refresh = UUID()
     var body: some View {
         List {
-            CategoryStrip(labels:["全部","群聊","频道","私聊","机器人"],current:$type)
-                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            if busy { ProgressView() }
-            if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
-            ForEach(rows.filter { type == "全部" || type == $0.category }) { row in
-                NavigationLink { Browser(chat:row) } label: {
-                    HStack(spacing:12) {
-                        Thumbnail(file:row.avatar,symbol:"person.fill").frame(width:48,height:48).clipShape(Circle())
-                        VStack(alignment:.leading) {
-                            Text(row.title).font(.headline)
-                            Text(row.category).font(.caption).foregroundStyle(.secondary)
+            FilterSection(labels:["全部","群聊","频道","私聊","机器人"],current:$type)
+            Section {
+                if busy { ProgressView() }
+                if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
+                ForEach(rows.filter { type == "全部" || type == $0.category }) { row in
+                    NavigationLink { Browser(chat:row) } label: {
+                        HStack(spacing:12) {
+                            Thumbnail(file:row.avatar,symbol:"person.fill").frame(width:48,height:48).clipShape(Circle())
+                            VStack(alignment:.leading) {
+                                Text(row.title).font(.headline)
+                                Text(row.category).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
-            }
-            if !busy { Button("载入更多聊天") { count += 80 } }
+                if !busy { Button("载入更多聊天") { count += 80 } }
+            }.listSectionSeparator(.hidden)
         }
+        .listStyle(.insetGrouped).listSectionSpacing(12)
         .rhythm().canvas().navigationTitle("选择聊天").navigationBarTitleDisplayMode(.inline).searchable(text:$query,prompt:"名称或用户名")
         .refreshable { refresh = UUID() }
         .task(id:"\(query)-\(count)-\(refresh)") {
@@ -120,7 +122,7 @@ struct Browser: View {
     }
     var body: some View {
         ScrollView {
-            CategoryStrip(labels:["全部","视频","图片","文件"],current:$kind)
+            CategoryStrip(labels:["全部","视频","图片","文件"],current:$kind).padding(.bottom,12)
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:Ink.gap),count:2),spacing:16) {
                 ForEach(visibleRows) { m in
                     Button {

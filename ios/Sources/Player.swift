@@ -1,7 +1,34 @@
 import SwiftUI
 import AVKit
 
-struct PlayerScreen: UIViewControllerRepresentable {
+struct PlayerScreen: View {
+    let job: Job
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment:.topLeading) {
+            Color.black.ignoresSafeArea()
+            NativePlayer(job:job)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+            // Keep the exit target inside the safe area, independent of AVKit's controls.
+            Button { dismiss() } label: {
+                Image(systemName:"xmark")
+                    .font(.system(size:17,weight:.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width:44,height:44)
+                    .background(.black.opacity(0.68),in:Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("退出播放")
+            .padding(.leading,16).padding(.top,8)
+        }
+        .preferredColorScheme(.dark)
+        .accessibilityAction(.escape) { dismiss() }
+    }
+}
+
+private struct NativePlayer: UIViewControllerRepresentable {
     let job: Job
     func makeUIViewController(context:Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
