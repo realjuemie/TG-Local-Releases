@@ -49,7 +49,8 @@ struct Chats: View {
             }.listSectionSeparator(.hidden)
         }
         .listStyle(.insetGrouped).listSectionSpacing(12)
-        .rhythm().canvas().navigationTitle("选择聊天").navigationBarTitleDisplayMode(.inline).searchable(text:$query,prompt:"名称或用户名")
+        .rhythm().canvas().navigationTitle("选择聊天").navigationBarTitleDisplayMode(.inline).toolbar(.visible,for:.navigationBar)
+        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"名称或用户名")
         .refreshable { refresh = UUID() }
         .task(id:"\(query)-\(count)-\(refresh)") {
             busy = true; error = ""
