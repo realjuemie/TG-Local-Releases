@@ -57,12 +57,66 @@ struct Job: Identifiable, Codable {
     var hidden: Bool?
     var created: Date?
     var premium: Bool?
-    var url: URL { URL.documentsDirectory.appending(path:filename) }
+    var cached: Bool?
+    var available: Bool { done || cached == true }
+    var previewURL: URL?
+    var url: URL { previewURL ?? URL.documentsDirectory.appending(path:filename) }
     var done: Bool { !filename.isEmpty }
 }
 
 @MainActor final class Store: ObservableObject {
     let tg = Telegram()
+    @Published var reading: Job?
+    @Published var sharing: ShareRequest?
+    @Published var preparingShare = false
+
+    func share(_ selection:[Job]) {
+        guard !selection.isEmpty, !preparingShare else { return }
+        preparingShare = true
+        perform { [self] in
+            defer { preparingShare = false }
+            let user = account
+            if selection.contains(where:{$0.cached == true}) { try await verify() }
+            var urls = [URL]()
+            for job in selection {
+                guard ready, account == user, !locked else { return }
+                let item = job.cached == true ? try await cachedItem(job) : job
+                guard item.available, item.url.isFileURL, FileManager.default.isReadableFile(atPath:item.url.path) else {
+                    throw Problem("文件不存在，请重新下载")
+                }
+                urls.append(item.url)
+            }
+            guard ready, account == user, !locked else { return }
+            sharing = ShareRequest(urls:urls)
+        }
+    }
+
+    func openCache(_ job: Job) {
+        perform { [self] in
+            try await verify()
+            let item = try await cachedItem(job)
+            if !locked { reading = item }
+        }
+    }
+
+    private func cachedItem(_ job:Job) async throws -> Job {
+            let user = account
+            guard job.premium != true || tier == 2 else { throw Problem("此功能仅限高级会员") }
+            let message = try await tg.call("getMessage",["chat_id":job.media.chat,"message_id":job.media.message])
+            guard let media = Media(message), media.id == job.id, media.kind == job.media.kind,
+                  ready, account == user, let i = jobs.firstIndex(where:{$0.id == job.id}) else { throw Problem("媒体已更改或无法访问，请重新加载") }
+            jobs[i].media = media
+            let file = try await tg.call("getFile",["file_id":media.file])
+            guard ready, user == account, jobs.indices.contains(i), jobs[i].id == job.id else { throw Problem("媒体已更改，请重试") }
+            let local = file.obj("local")
+            let url = URL(fileURLWithPath:local.str("path"))
+            guard local["is_downloading_completed"] as? Bool == true, FileManager.default.isReadableFile(atPath:url.path) else {
+                jobs[i].cached = nil; jobs[i].state = "等待中"; pump(); throw Problem("缓存已过期，正在重新加载")
+            }
+            var session = jobs[i]
+            session.previewURL = url
+            return session
+    }
     @Published var auth = "setup"
     @Published var name = ""
     @Published var avatar = 0
@@ -153,14 +207,14 @@ struct Job: Identifiable, Codable {
                     avatar = me.obj("profile_photo").obj("small").num("id")
                     if let data = try? Data(contentsOf:index), let restored = try? JSONDecoder().decode([Job].self,from:data) {
                         jobs = restored
-                        for i in jobs.indices where !jobs[i].done { jobs[i].state = "已暂停" }
+                        for i in jobs.indices where !jobs[i].available { jobs[i].state = "已暂停" }
                     }
                     try await verify()
                 }
             case "authorizationStateLoggingOut", "authorizationStateClosed":
                 tier = 0
                 for key in Array(active.keys) { pause(key) }
-                jobs = []; account = 0; tier = 0; name = ""; avatar = 0
+                reading = nil; sharing = nil; jobs = []; account = 0; tier = 0; name = ""; avatar = 0
             default: break
             }
         case "updateFile":
@@ -185,7 +239,7 @@ struct Job: Identifiable, Codable {
                 "database_directory":folder.path,"files_directory":URL.cachesDirectory.appending(path:"TD").path,
                 "use_file_database":true,"use_chat_info_database":true,"use_message_database":true,
                 "system_language_code":"zh","device_model":UIDevice.current.model,
-                "system_version":UIDevice.current.systemVersion,"application_version":"2.2.0"])
+                "system_version":UIDevice.current.systemVersion,"application_version":ReleaseInfo.current])
         }
     }
     func verify() async throws {
@@ -258,8 +312,9 @@ struct Job: Identifiable, Codable {
                     let args: JSON = ["chat_id":job.media.chat,"message_id":job.media.message]
                     let message = try await tg.call("getMessage",args)
                     let rights = try await tg.call("getMessageProperties",args)
-                    guard rights["can_be_saved"] as? Bool == true else { throw Problem("此消息不允许保存") }
+                    guard let savable = rights["can_be_saved"] as? Bool else { throw Problem("无法核实媒体权限") }
                     guard let m = Media(message) else { throw Problem("媒体不可用") }
+                    guard savable || m.kind == "视频" || m.kind == "图片" else { throw Problem("此文件不允许保存或预览") }
                     try Task.checkCancellation()
                     guard let i = jobs.firstIndex(where:{$0.id == id}), account == user else { return }
                     jobs[i].media = m; jobs[i].state = "下载中"; jobs[i].error = ""
@@ -267,6 +322,12 @@ struct Job: Identifiable, Codable {
                     try Task.checkCancellation()
                     let local = result.obj("local")
                     guard local["is_downloading_completed"] as? Bool == true else { throw Problem("下载中断") }
+                    if !savable {
+                        guard let j = jobs.firstIndex(where:{$0.id == id}), user == account else { return }
+                        jobs[j].cached = true; jobs[j].state = "已缓存"; jobs[j].error = ""
+                        retries[id] = nil
+                        return
+                    }
                     let grouping = UserDefaults.standard.integer(forKey:"groupBy")
                     let date = Date(timeIntervalSince1970:Double(m.date))
                     let parts = Calendar.current.dateComponents([.year,.month],from:date)
@@ -303,7 +364,7 @@ struct Job: Identifiable, Codable {
         }
     }
     func pause(_ id: String) {
-        guard let i = jobs.firstIndex(where:{$0.id == id}), !jobs[i].done else { return }
+        guard let i = jobs.firstIndex(where:{$0.id == id}), !jobs[i].available else { return }
         active.removeValue(forKey:id)?.cancel(); generations[id] = nil
         let file = jobs[i].media.file
         if jobs[i].state == "下载中" && !jobs.contains(where:{$0.id != id && $0.media.file == file && $0.state == "下载中"}) { Task { _ = try? await tg.call("cancelDownloadFile",["file_id":file]) } }
@@ -312,7 +373,7 @@ struct Job: Identifiable, Codable {
     func resume(_ id: String) {
         perform { [self] in
             try await verify()
-            if let i = jobs.firstIndex(where:{$0.id == id && !$0.done}) {
+            if let i = jobs.firstIndex(where:{$0.id == id && !$0.available}) {
                 guard jobs[i].premium != true || tier == 2 else { throw Problem("此功能仅限高级会员") }
                 jobs[i].state = "等待中"; pump() }
         }

@@ -4,7 +4,7 @@ struct ReleaseInfo: Identifiable {
     let id: String
     let notes: String
     let url: URL
-    static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.0"
+    static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.1"
     static let repo = "realjuemie/TG-Local-Releases"
     static func read(_ link:String) async throws -> JSON {
         let (data,response) = try await URLSession.shared.data(for:URLRequest(url:URL(string:link)!,timeoutInterval:15))
@@ -52,6 +52,6 @@ struct UpdatePanel: View {
             Text("下载 IPA 后需签名安装。").font(.footnote).foregroundStyle(.secondary)
             Link("下载 iOS 版本",destination:release.url).primaryGlass()
             Button("稍后提醒") { dismiss() }
-        }.padding(24).presentationDetents([.medium,.large])
+        }.padding(24).background(Ink.canvas).presentationCornerRadius(28).presentationDetents([.medium,.large])
     }
 }

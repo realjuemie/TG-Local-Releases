@@ -30,9 +30,8 @@ struct Chats: View {
     @State private var refresh = UUID()
     var body: some View {
         List {
-            Picker("类型",selection:$type) {
-                ForEach(["全部","群聊","频道","私聊","机器人"],id:\.self) { Text($0) }
-            }.pickerStyle(.segmented)
+            CategoryStrip(labels:["全部","群聊","频道","私聊","机器人"],current:$type)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             if busy { ProgressView() }
             if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
             ForEach(rows.filter { type == "全部" || type == $0.category }) { row in
@@ -48,7 +47,7 @@ struct Chats: View {
             }
             if !busy { Button("载入更多聊天") { count += 80 } }
         }
-        .canvas().navigationTitle("选择聊天").searchable(text:$query,prompt:"名称或用户名")
+        .rhythm().canvas().navigationTitle("选择聊天").navigationBarTitleDisplayMode(.inline).searchable(text:$query,prompt:"名称或用户名")
         .refreshable { refresh = UUID() }
         .task(id:"\(query)-\(count)-\(refresh)") {
             busy = true; error = ""
@@ -121,32 +120,32 @@ struct Browser: View {
     }
     var body: some View {
         ScrollView {
-            Picker("类别",selection:$kind) {
-                ForEach(["全部","视频","图片","文件"],id:\.self) { Text($0) }
-            }.pickerStyle(.segmented)
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:2),spacing:16) {
+            CategoryStrip(labels:["全部","视频","图片","文件"],current:$kind)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:Ink.gap),count:2),spacing:16) {
                 ForEach(visibleRows) { m in
                     Button {
                         if !selected.insert(m.id).inserted { selected.remove(m.id) }
                     } label: {
                         VStack(alignment:.leading) {
                             Thumbnail(file:m.thumb,symbol:m.kind == "视频" ? "play.fill" : "doc.fill")
-                                .frame(height:132).clipShape(RoundedRectangle(cornerRadius:14))
+                                .frame(height:132).clipShape(Ink.tile)
                                 .overlay(alignment:.topTrailing) {
                                     Image(systemName:selected.contains(m.id) ? "checkmark.circle.fill" : "circle")
                                         .font(.title2).foregroundStyle(.white,Color.accentColor).shadow(radius:3).padding(8)
                                 }
                             Text(m.caption.isEmpty ? m.title : m.caption).font(.subheadline)
-                            if let job = store.jobs.first(where:{$0.id == m.id}) { Text(job.done ? "已下载" : job.state).font(.caption.bold()).foregroundStyle(.tint) }
+                            if let job = store.jobs.first(where:{$0.id == m.id}) { Text(job.cached == true ? "已缓存 · 长按查看" : job.done ? "已下载" : job.state).font(.caption.bold()).foregroundStyle(.tint) }
                             Text(m.detail).font(.caption).foregroundStyle(.secondary)
                         }
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).contextMenu {
+                        if let job = store.jobs.first(where:{$0.id == m.id && $0.cached == true}) { Button("打开缓存预览") { store.openCache(job) } }
+                    }
                 }
             }
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
             if busy { ProgressView() }
             else if more { Button("加载更多") { page += 1 }.padding() }
-        }.padding(.horizontal)
+        }.rhythm()
         .canvas().navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:"搜索消息")
         .sheet(isPresented:$filterOpen) {
@@ -189,9 +188,11 @@ struct Browser: View {
                         try await store.enqueue(snapshot,premium:true)
                         selected.subtract(snapshot.map(\.id))
                     }
-                }.primaryGlass().disabled(sending).padding()
+                }.buttonStyle(DownloadAction()).disabled(sending).padding(.horizontal,Ink.margin).padding(.vertical,10)
+                    .transition(.opacity).sensoryFeedback(.selection,trigger:selected.count)
             }
         }
+        .animation(.easeOut(duration:0.18),value:selected.isEmpty)
         .task(id:"\(kind)-\(query)-\(token)-\(page)") {
             await load()
         }

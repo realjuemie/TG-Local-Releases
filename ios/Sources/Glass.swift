@@ -5,7 +5,7 @@ extension View {
         if #available(iOS 26,*) { self.buttonStyle(.glassProminent).controlSize(.large) }
         else { self.buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule) }
     }
-    @ViewBuilder func glassPanel(_ radius:CGFloat = 25) -> some View {
+    @ViewBuilder func glassPanel(_ radius:CGFloat = 22) -> some View {
         if #available(iOS 26,*) { self.glassEffect(.regular,in:.rect(cornerRadius:radius)) }
         else { self.background(.regularMaterial,in:RoundedRectangle(cornerRadius:radius)) }
     }
@@ -16,17 +16,15 @@ extension View {
     func page(_ title:String) -> some View {
         self.navigationBarTitleDisplayMode(.inline).toolbar {
             ToolbarItem(placement:.topBarLeading) {
-                HStack(spacing:9) {
-                    Image(systemName:"paperplane.fill").foregroundStyle(.tint)
-                    Text(title).font(.title3.bold())
-                }.padding(.horizontal,5)
+                HStack(spacing:10) {
+                    Image(systemName:"paperplane.fill").font(.title2.bold()).foregroundStyle(.tint)
+                    Text(title).font(Ink.heading).lineLimit(1).minimumScaleFactor(0.82)
+                }.frame(minHeight:44,alignment:.leading)
             }
         }
     }
     func canvas() -> some View {
-        self.scrollContentBackground(.hidden).background {
-            LinearGradient(colors:[Color.accentColor.opacity(0.13),Color(uiColor:.systemGroupedBackground),Color.accentColor.opacity(0.055)],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
-        }
+        self.scrollContentBackground(.hidden).background(Ink.canvas.ignoresSafeArea())
     }
 }
 struct AccountCards: View {
@@ -38,16 +36,16 @@ struct AccountCards: View {
                     Thumbnail(file:store.avatar,symbol:"person.fill").frame(width:48,height:48).clipShape(Circle())
                     Text(store.name).font(.headline)
                     Text(store.tier > 0 ? "已登录 · 已验证" : "已登录").font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.vertical,14).glassPanel()
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.vertical,14).background(Ink.paper,in:Ink.card)
             }.buttonStyle(.plain)
             Button { store.perform { try await store.verify() } } label: {
                 VStack(spacing:6) {
                     Image(systemName:store.tier > 0 ? "checkmark.shield.fill" : "shield.lefthalf.filled")
                         .font(.system(size:38)).frame(height:48).foregroundStyle(store.tier > 0 ? Color.green : Color.accentColor)
-                    Text(store.checking ? "正在验证" : store.tier > 0 ? "授权验证成功" : "点击验证").font(.headline)
+                    Text(store.checking ? "正在验证" : store.tier > 0 ? "已验证" : "点击验证").font(.headline)
                     Text(store.status).font(.caption.bold()).foregroundStyle(store.tier == 2 ? Color.orange : Color.secondary)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.vertical,14)
-                    .overlay(alignment:.topTrailing) { Image(systemName:"arrow.clockwise").font(.caption).padding(12).foregroundStyle(.tint) }.glassPanel()
+                    .overlay(alignment:.topTrailing) { Image(systemName:"arrow.clockwise").font(.caption).padding(10).foregroundStyle(.tint) }.background(Ink.paper,in:Ink.card)
             }.buttonStyle(.plain).disabled(store.checking)
         }.fixedSize(horizontal:false,vertical:true).multilineTextAlignment(.center)
     }
@@ -76,10 +74,11 @@ struct Home: View {
     @State private var chats = false
     @State private var upgrade = false
     @State private var batch = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @FocusState private var focused: Bool
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:20) {
+            VStack(alignment:.leading,spacing:16) {
                 if store.ready { AccountCards() }
                 else {
                     Button { login = true } label: {
@@ -90,15 +89,15 @@ struct Home: View {
                                 Text("登录后开始下载").font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer(); Image(systemName:"chevron.right").foregroundStyle(.secondary)
-                        }.padding(18).glassPanel()
+                        }.padding(18).background(Ink.paper,in:Ink.card)
                     }.buttonStyle(.plain)
                 }
                 VStack(alignment:.leading,spacing:12) {
-                    Label("选择下载来源",systemImage:"arrow.down.to.line").font(.subheadline.bold()).foregroundStyle(.tint)
+                    Text("下载来源").font(.headline).padding(.leading,4)
                     HStack(spacing:10) {
                         Button { focused = true } label: {
                             Label("粘贴链接",systemImage:"link").frame(maxWidth:.infinity,minHeight:48)
-                                .background(Color.accentColor.opacity(0.15),in:Capsule())
+                                .background(Ink.ink,in:Capsule()).foregroundStyle(Ink.inverse)
                         }
                         Button {
                             if !store.ready { login = true }
@@ -106,36 +105,37 @@ struct Home: View {
                             else { upgrade = true }
                         } label: {
                             Label("群聊 / 机器人",systemImage:"person.2.fill").frame(maxWidth:.infinity,minHeight:48)
-                                .foregroundStyle(store.tier == 2 ? Color.primary : Color.secondary).glassPanel(24)
+                                .foregroundStyle(store.tier == 2 ? Color.primary : Color.secondary).background(Ink.paper,in:Capsule())
                         }
                     }.font(.subheadline.weight(.semibold)).minimumScaleFactor(0.82)
                 }
                 VStack(alignment:.leading,spacing:14) {
                     HStack {
-                        Text("粘贴 Telegram 链接").font(.headline)
+                        Text(batch ? "批量下载" : "Telegram 链接").font(.title3.weight(.semibold))
                         Spacer()
-                        Button { withAnimation { batch.toggle() } } label: {
-                            Image(systemName:batch ? "list.bullet.circle.fill" : "list.bullet.circle").font(.title2)
+                        Button { withAnimation(reduced ? nil : .snappy(duration:0.26)) { batch.toggle() } } label: {
+                            Label(batch ? "单条" : "批量",systemImage:"list.bullet").font(.subheadline.weight(.medium)).frame(minHeight:44)
                         }.accessibilityLabel("批量链接")
                     }
-                    Text(batch ? "每行一条消息链接，最多 100 条。" : "支持频道、群组中的图片、视频和文件。").font(.subheadline).foregroundStyle(.secondary)
+                    Text(batch ? "每行一条消息链接，最多 100 条。" : "粘贴消息链接，下载图片、视频或文件。").font(.subheadline).foregroundStyle(.secondary)
                     HStack(spacing:10) {
                         Image(systemName:"link.badge.plus").foregroundStyle(.secondary)
                         TextField("https://t.me/username/12345",text:$links,axis:.vertical).focused($focused)
                             .lineLimit(batch ? 4...9 : 1...4).keyboardType(batch ? .default : .URL).font(.subheadline)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         PasteButton(payloadType:String.self) { links = $0.joined(separator:"\n") }.labelStyle(.iconOnly)
-                    }.padding(12).background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
-                    Label("私密链接需当前账号有查看和保存权限。",systemImage:"info.circle.fill").font(.footnote).foregroundStyle(.secondary)
+                    }.padding(12).background(Ink.canvas,in:RoundedRectangle(cornerRadius:16))
+                    .overlay { if focused { RoundedRectangle(cornerRadius:16).stroke(.tint,lineWidth:1.5) } }
+                    Label("私密链接需有访问权限。",systemImage:"info.circle.fill").font(.footnote).foregroundStyle(.secondary)
                     Button {
                         if !store.ready { login = true; return }
                         focused = false; sending = true
                         store.perform { defer { sending = false }; try await store.links(links); links = "" }
                     } label: {
                         Label(sending ? "正在解析" : "确认下载",systemImage:"arrow.down.to.line").frame(maxWidth:.infinity)
-                    }.primaryGlass().disabled(links.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || sending)
-                }.padding(18).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:26))
-            }.padding(16)
+                    }.buttonStyle(DownloadAction()).disabled(links.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || sending)
+                }.padding(.horizontal,16).padding(.bottom,18).padding(.top,8).background(Ink.paper,in:Ink.plate)
+            }.frame(maxWidth:640).padding(.horizontal,Ink.margin).padding(.top,12).padding(.bottom,24)
         }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively).page("TG Local").canvas()
         .navigationDestination(isPresented:$login) { LoginScreen() }
         .navigationDestination(isPresented:$chats) { Chats() }
@@ -158,5 +158,29 @@ struct LoginScreen: View {
             }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
             Setup()
         }.canvas().navigationBarTitleDisplayMode(.inline)
+    }
+}
+struct CategoryStrip: View {
+    let labels: [String]
+    @Binding var current: String
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var indicator
+    var body: some View {
+        HStack(spacing:0) {
+            ForEach(labels,id:\.self) { label in
+                Button {
+                    withAnimation(reduced ? nil : .snappy(duration:0.28)) { current = label }
+                } label: {
+                    Text(label).font(.system(size:labels.count > 4 ? 15 : 16,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.76).frame(maxWidth:.infinity,minHeight:44)
+                        .foregroundStyle(current == label ? Ink.ink : Ink.muted)
+                        .background {
+                            if current == label {
+                                Capsule().fill(Ink.well).matchedGeometryEffect(id:"selection",in:indicator)
+                            }
+                        }.contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(current == label ? .isSelected : [])
+            }
+        }.padding(4).background(Ink.paper,in:Capsule()).padding(.bottom,12)
     }
 }
