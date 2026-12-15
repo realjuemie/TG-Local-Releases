@@ -4,12 +4,12 @@
   "release_url": "https://github.com/realjuemie/TG-Local-Releases/releases/tag/v2.2.0",
   "notes": "修复了一些已知问题。\n优化了视频播放、媒体管理和下载体验。",
   "ios": {
-    "version": "2.2.0",
-    "build": 2,
-    "notes": "更新液态玻璃界面，优化媒体浏览、视频播放和下载管理。",
-    "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-iOS-unsigned.ipa",
-    "size": 13685155,
-    "sha256": "FDC8D2FAE2AC701CE4995EE625BD40524C7D52522CEC0805BBFCC58FDCCBB7F2"
+    "version": "2.2.1",
+    "build": 4,
+    "notes": "重新设计首页与设置，新增流光下载按钮。视频使用系统播放器，媒体库支持多选分享。",
+    "url": "https://github.com/realjuemie/TG-Local-Releases/releases/download/ios-v2.2.1/TG-Local-2.2.1-iOS-unsigned.ipa",
+    "size": 13719650,
+    "sha256": "EC7ED67A89DD8340E302869685A15CD929EB63EEC1C2B02181897D6862A9A89D"
   },
   "assets": {
     "arm64-v8a": "https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.0/TG-Local-2.2.0-arm64-v8a.apk",
