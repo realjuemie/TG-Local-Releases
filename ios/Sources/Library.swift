@@ -67,6 +67,7 @@ struct Job: Identifiable, Codable {
 @MainActor final class Store: ObservableObject {
     let tg = Telegram()
     @Published var reading: Job?
+    @Published var video: Job?
     @Published var sharing: ShareRequest?
     @Published var preparingShare = false
 
@@ -95,7 +96,9 @@ struct Job: Identifiable, Codable {
         perform { [self] in
             try await verify()
             let item = try await cachedItem(job)
-            if !locked { reading = item }
+            if !locked {
+                if item.media.kind == "视频" { video = item } else { reading = item }
+            }
         }
     }
 
@@ -214,7 +217,7 @@ struct Job: Identifiable, Codable {
             case "authorizationStateLoggingOut", "authorizationStateClosed":
                 tier = 0
                 for key in Array(active.keys) { pause(key) }
-                reading = nil; sharing = nil; jobs = []; account = 0; tier = 0; name = ""; avatar = 0
+                reading = nil; video = nil; sharing = nil; jobs = []; account = 0; tier = 0; name = ""; avatar = 0
             default: break
             }
         case "updateFile":

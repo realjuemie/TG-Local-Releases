@@ -12,11 +12,10 @@ private struct PageHeading: View {
     let title: String
     var body: some View {
         HStack(spacing:8) {
-            // The launcher artwork has transparent padding on all four sides.
-            BrandMark(size:40).frame(width:28)
+            BrandMark(size:36)
             Text(title).font(Ink.heading).foregroundStyle(Ink.ink)
-                .lineLimit(1).minimumScaleFactor(0.82)
-        }.frame(height:44).accessibilityAddTraits(.isHeader)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }.frame(minHeight:44).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -34,15 +33,23 @@ extension View {
         else { self }
     }
     func page(_ title:String) -> some View {
-        self.navigationBarTitleDisplayMode(.inline).toolbar {
-            if #available(iOS 26,*) {
-                ToolbarItem(placement:.topBarLeading) {
-                    PageHeading(title:title)
-                }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement:.topBarLeading) { PageHeading(title:title) }
+        page(title) { EmptyView() }
+    }
+
+    func page<Actions:View>(_ title:String, @ViewBuilder actions:() -> Actions) -> some View {
+        VStack(spacing:0) {
+            HStack(spacing:8) {
+                PageHeading(title:title)
+                Spacer(minLength:0)
+                actions()
             }
+            .padding(.horizontal,Ink.margin)
+            .padding(.vertical,6)
+            self
         }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden,for:.navigationBar)
     }
     func canvas() -> some View {
         self.scrollContentBackground(.hidden).background(Ink.canvas.ignoresSafeArea())

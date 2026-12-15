@@ -30,10 +30,8 @@ let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
             }
             .tint(palette[min(max(0,accent),palette.count-1)])
             .task { await store.checkUpdate() }
-            .fullScreenCover(item:$store.reading) { job in
-                if job.media.kind == "视频" { PlayerScreen(job:job) }
-                else { CachedPicture(job:job) }
-            }
+            .background { PlaybackHost(video:$store.video).allowsHitTesting(false) }
+            .fullScreenCover(item:$store.reading) { CachedPicture(job:$0) }
             .sheet(item:$store.sharing) { ShareSheet(urls:$0.urls) }
             .sheet(item:$store.update) { UpdatePanel(release:$0) }
             .environmentObject(store)
@@ -42,7 +40,7 @@ let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
             .blur(radius:phase == .inactive && lock ? 20 : 0)
             .onChange(of:phase) { _,new in
                 if new == .active { Task { await store.checkUpdate() } }
-                if new == .background { store.reading = nil; store.save(); if lock { store.sharing = nil; store.locked = true } }
+                if new == .background { store.reading = nil; store.video = nil; store.save(); if lock { store.sharing = nil; store.locked = true } }
             }
             .alert("TG Local",isPresented:Binding(get:{ !store.notice.isEmpty && !store.locked },set:{ if !$0 { store.notice = "" } })) {
                 Button("好") { store.notice = "" }

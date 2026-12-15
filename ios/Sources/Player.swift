@@ -1,48 +1,83 @@
 import SwiftUI
 import AVKit
 
-struct PlayerScreen: View {
-    let job: Job
-    @Environment(\.dismiss) private var dismiss
+// Present AVKit itself, not a SwiftUI full-screen cover containing an inline player.
+struct PlaybackHost: UIViewControllerRepresentable {
+    @Binding var video: Job?
 
-    var body: some View {
-        ZStack(alignment:.topLeading) {
-            Color.black.ignoresSafeArea()
-            NativePlayer(job:job)
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-            // Keep the exit target inside the safe area, independent of AVKit's controls.
-            Button { dismiss() } label: {
-                Image(systemName:"xmark")
-                    .font(.system(size:17,weight:.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width:44,height:44)
-                    .background(.black.opacity(0.68),in:Circle())
-                    .contentShape(Circle())
+    func makeUIViewController(context:Context) -> Presenter { Presenter() }
+    func updateUIViewController(_ host:Presenter,context:Context) {
+        host.request = $video
+        host.schedule()
+    }
+    static func dismantleUIViewController(_ host:Presenter,coordinator:()) {
+        host.request = nil
+        host.stop()
+    }
+
+    final class Presenter: UIViewController, AVPlayerViewControllerDelegate {
+        var request: Binding<Job?>?
+        private var current: AVPlayerViewController?
+        private var pending: Task<Void,Never>?
+
+        override func viewDidAppear(_ animated:Bool) {
+            super.viewDidAppear(animated)
+            // Called after AVKit's own Done button or an interactive dismissal.
+            if let current, current.presentingViewController == nil {
+                current.player?.pause()
+                current.player = nil
+                self.current = nil
+                request?.wrappedValue = nil
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("退出播放")
-            .padding(.leading,16).padding(.top,8)
+            schedule()
         }
-        .preferredColorScheme(.dark)
-        .accessibilityAction(.escape) { dismiss() }
-    }
-}
 
-private struct NativePlayer: UIViewControllerRepresentable {
-    let job: Job
-    func makeUIViewController(context:Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        controller.videoGravity = .resizeAspect
-        controller.showsPlaybackControls = true
-        controller.allowsPictureInPicturePlayback = false
-        controller.player = AVPlayer(url:job.url)
-        controller.player?.play()
-        return controller
-    }
-    func updateUIViewController(_ controller:AVPlayerViewController,context:Context) {}
-    static func dismantleUIViewController(_ controller:AVPlayerViewController,coordinator:()) {
-        controller.player?.pause()
-        controller.player = nil
+        func playerViewController(_ playerViewController: AVPlayerViewController,
+                                  willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+            coordinator.animate(alongsideTransition:nil) { [weak self] context in
+                guard !context.isCancelled, let self, self.current === playerViewController else { return }
+                playerViewController.player?.pause()
+                playerViewController.player = nil
+                self.current = nil
+                self.request?.wrappedValue = nil
+            }
+        }
+
+        func stop() {
+            pending?.cancel()
+            pending = nil
+            current?.player?.pause()
+            current?.player = nil
+            current?.dismiss(animated:false)
+            current = nil
+        }
+
+        func schedule() {
+            guard request?.wrappedValue != nil else {
+                if current != nil || pending != nil { stop() }
+                return
+            }
+            guard current == nil, pending == nil else { return }
+            pending = Task { @MainActor [weak self] in
+                // A playback-choice dialog may still be animating out.
+                while !Task.isCancelled, let self, let job = self.request?.wrappedValue {
+                    if let root = self.view.window?.rootViewController,
+                       root.presentedViewController == nil, root.transitionCoordinator == nil {
+                        let player = AVPlayerViewController()
+                        player.modalPresentationStyle = .fullScreen
+                        player.delegate = self
+                        player.allowsPictureInPicturePlayback = false
+                        player.player = AVPlayer(url:job.url)
+                        self.current = player
+                        self.pending = nil
+                        root.present(player,animated:true) { [weak player] in player?.player?.play() }
+                        return
+                    }
+                    try? await Task.sleep(for:.milliseconds(100))
+                }
+                self?.pending = nil
+            }
+        }
     }
 }
 

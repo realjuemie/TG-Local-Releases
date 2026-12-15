@@ -82,8 +82,8 @@ struct Jobs: View {
                     }
                 }
             }
-        }.listStyle(.insetGrouped).listSectionSpacing(12).rhythm().page("任务").canvas().onChange(of:filter) { _,_ in selected.removeAll() }
-        .toolbar {
+        }.listStyle(.insetGrouped).listSectionSpacing(12).rhythm().onChange(of:filter) { _,_ in selected.removeAll() }
+        .page("任务") {
             Menu {
                 Button("全部暂停") { for job in store.jobs where ["等待中","下载中"].contains(job.state) { store.pause(job.id) } }
                 Button("全部继续") { store.perform {
@@ -92,8 +92,11 @@ struct Jobs: View {
                     store.pump()
                 } }
                 Button("全选") { selected = Set(list.map(\.id)) }
-            } label: { Image(systemName:"ellipsis") }
-        }
+            } label: {
+                Image(systemName:"ellipsis").font(.headline).frame(width:44,height:44)
+                    .background(Ink.paper,in:Circle())
+            }.accessibilityLabel("任务操作")
+        }.canvas()
         .safeAreaInset(edge:.bottom) {
             if !selected.isEmpty {
                 HStack { Button("取消") { selected.removeAll() }; Spacer(); Button("删除 \(selected.count) 项",role:.destructive) { confirm = true } }.padding().glassPanel().padding()
@@ -110,6 +113,8 @@ struct Gallery: View {
     @EnvironmentObject var store: Store
     @AppStorage("columns") var columns = 2
     @State private var search = ""
+    @State private var searching = false
+    @FocusState private var searchFocus: Bool
     @State private var kind = "全部"
     @State private var preview: URL?
     @State private var selected = Set<String>()
@@ -138,7 +143,30 @@ struct Gallery: View {
                 withAnimation { highlight = nil }
                 if store.focusID == id { store.focusID = nil }
             }
-        }.searchable(text:$search,prompt:"搜索文件名").page("媒体库").canvas()
+        }.safeAreaInset(edge:.top,spacing:0) {
+            if searching {
+                HStack(spacing:10) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(Ink.muted)
+                    TextField("搜索文件名",text:$search).focused($searchFocus)
+                        .autocorrectionDisabled().submitLabel(.search)
+                        .onAppear { searchFocus = true }
+                    if !search.isEmpty {
+                        Button { search = "" } label: {
+                            Image(systemName:"xmark.circle.fill").frame(width:44,height:44)
+                        }.accessibilityLabel("清空搜索")
+                    }
+                }.padding(.leading,16).frame(minHeight:46).background(Ink.paper,in:Capsule())
+                    .padding(.horizontal,Ink.margin).padding(.bottom,8).background(Ink.canvas)
+            }
+        }.page("媒体库") {
+            Button {
+                if searching { searchFocus = false; search = "" }
+                withAnimation(reduced ? nil : .easeOut(duration:0.18)) { searching.toggle() }
+            } label: {
+                Image(systemName:searching ? "xmark" : "magnifyingglass").font(.headline)
+                    .frame(width:44,height:44).background(Ink.paper,in:Circle())
+            }.accessibilityLabel(searching ? "关闭搜索" : "搜索文件名")
+        }.canvas()
         .overlay(alignment:.bottomTrailing) {
             HStack(spacing:12) {
                 if choosing {
@@ -159,7 +187,7 @@ struct Gallery: View {
         .quickLookPreview($preview)
         .animation(reduced ? nil : .snappy(duration:0.22),value:choosing)
         .confirmationDialog("播放方式",isPresented:Binding(get:{video != nil},set:{if !$0 { video = nil }}),presenting:video) { job in
-            Button("应用内播放") { store.reading = job }
+            Button("应用内播放") { store.video = job }
             Button("系统预览") { preview = job.url }
         }
         .confirmationDialog("删除本地文件和记录？",isPresented:$confirm,titleVisibility:.visible) {
