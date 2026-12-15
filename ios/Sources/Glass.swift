@@ -1,9 +1,14 @@
 import SwiftUI
 
 struct BrandMark: View {
+    private static let artwork: UIImage = {
+        if let path = Bundle.main.path(forResource:"Icon",ofType:"png"),
+           let image = UIImage(contentsOfFile:path) { return image }
+        return UIImage(systemName:"paperplane.fill") ?? UIImage()
+    }()
     let size: CGFloat
     var body: some View {
-        Image("Icon").renderingMode(.original).resizable().scaledToFit()
+        Image(uiImage:Self.artwork).renderingMode(.original).resizable().scaledToFit()
             .frame(width:size,height:size).accessibilityHidden(true)
     }
 }
@@ -12,7 +17,7 @@ private struct PageHeading: View {
     let title: String
     var body: some View {
         HStack(spacing:8) {
-            BrandMark(size:36)
+            BrandMark(size:40).fixedSize().layoutPriority(1)
             Text(title).font(Ink.heading).foregroundStyle(Ink.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }.frame(minHeight:44).accessibilityAddTraits(.isHeader)
@@ -55,6 +60,24 @@ extension View {
         self.scrollContentBackground(.hidden).background(Ink.canvas.ignoresSafeArea())
     }
 }
+struct MembershipBadge: View {
+    @EnvironmentObject private var store: Store
+    private var color: Color {
+        if store.checking { return Ink.muted }
+        return store.tier == 2 ? Ink.gold : store.tier == 1 ? Ink.member : Ink.muted
+    }
+    var body: some View {
+        HStack(alignment:.center,spacing:5) {
+            Image(systemName:store.tier > 0 && !store.checking ? "checkmark.shield.fill" : "shield")
+                .imageScale(.small).accessibilityHidden(true)
+            Text(store.status).fixedSize(horizontal:false,vertical:true)
+        }
+        .font(.caption.bold()).foregroundStyle(color)
+        .padding(.horizontal,10).padding(.vertical,5)
+        .background(color.opacity(0.12),in:Capsule())
+    }
+}
+
 struct AccountCards: View {
     @EnvironmentObject var store: Store
     var body: some View {
@@ -70,8 +93,8 @@ struct AccountCards: View {
                 VStack(spacing:6) {
                     Image(systemName:store.tier > 0 ? "checkmark.shield.fill" : "shield.lefthalf.filled")
                         .font(.system(size:38)).frame(height:48).foregroundStyle(store.tier > 0 ? Color.green : Color.accentColor)
-                    Text(store.checking ? "正在验证" : store.tier > 0 ? "已验证" : "点击验证").font(.headline)
-                    Text(store.status).font(.caption.bold()).foregroundStyle(store.tier == 2 ? Color.orange : Color.secondary)
+                    Text(store.checking ? "授权验证" : store.tier > 0 ? "已验证" : "点击验证").font(.headline)
+                    MembershipBadge()
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(.vertical,14)
                     .overlay(alignment:.topTrailing) { Image(systemName:"arrow.clockwise").font(.caption).padding(10).foregroundStyle(.tint) }.background(Ink.paper,in:Ink.card)
             }.buttonStyle(.plain).disabled(store.checking)
@@ -109,7 +132,7 @@ struct Profile: View {
             ClearSection {
                 VStack(spacing:10) {
                     Thumbnail(file:store.avatar,symbol:"person.fill").frame(width:88,height:88).clipShape(Circle())
-                    Text(store.name).font(.title2.bold()); Text(store.status).foregroundStyle(.secondary)
+                    Text(store.name).font(.title2.bold()); MembershipBadge()
                 }.frame(maxWidth:.infinity).padding(.vertical,12)
             }
             Section {

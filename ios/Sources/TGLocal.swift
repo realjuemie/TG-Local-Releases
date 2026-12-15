@@ -29,7 +29,9 @@ let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
                 }
             }
             .tint(palette[min(max(0,accent),palette.count-1)])
-            .task { await store.checkUpdate() }
+            .task(id:store.locked) {
+                if !store.locked && phase == .active { await store.checkUpdate() }
+            }
             .background { PlaybackHost(video:$store.video).allowsHitTesting(false) }
             .fullScreenCover(item:$store.reading) { CachedPicture(job:$0) }
             .sheet(item:$store.sharing) { ShareSheet(urls:$0.urls) }
@@ -38,9 +40,12 @@ let palette: [Color] = [.blue,.cyan,.teal,.green,.orange,.pink,.purple,.indigo]
             .preferredColorScheme(appearance == 0 ? nil : appearance == 1 ? .light : .dark)
             .privacySensitive()
             .blur(radius:phase == .inactive && lock ? 20 : 0)
-            .onChange(of:phase) { _,new in
-                if new == .active { Task { await store.checkUpdate() } }
-                if new == .background { store.reading = nil; store.video = nil; store.save(); if lock { store.sharing = nil; store.locked = true } }
+            .onChange(of:phase,initial:true) { _,new in
+                if new == .active {
+                    if store.locked { store.unlockAutomatically() }
+                    else { Task { await store.checkUpdate() } }
+                }
+                if new == .background { store.enteredBackground(); store.reading = nil; store.video = nil; store.save(); if lock { store.sharing = nil; store.locked = true } }
             }
             .alert("TG Local",isPresented:Binding(get:{ !store.notice.isEmpty && !store.locked },set:{ if !$0 { store.notice = "" } })) {
                 Button("好") { store.notice = "" }
@@ -141,8 +146,7 @@ struct Preferences: View {
                         Thumbnail(file:store.avatar,symbol:"person.fill").frame(width:60,height:60).clipShape(Circle())
                         VStack(alignment:.leading,spacing:5) {
                             Text(store.name).font(.title3.bold())
-                            Label(store.status,systemImage:store.tier > 0 ? "checkmark.shield.fill" : "shield")
-                                .font(.subheadline).foregroundStyle(Ink.muted)
+                            MembershipBadge()
                         }
                     }.padding(.vertical,8)
                 }

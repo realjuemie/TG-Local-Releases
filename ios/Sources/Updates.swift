@@ -32,11 +32,13 @@ struct ReleaseInfo: Identifiable {
 }
 extension Store {
     func checkUpdate(manual:Bool = false) async {
-        guard !updating, manual || Date().timeIntervalSince(lastCheck) > 300 else { return }
+        guard !locked, !updating, manual || Date().timeIntervalSince(lastCheck) > 300 else { return }
         updating = true; lastCheck = Date()
         defer { updating = false }
         do {
-            update = try await ReleaseInfo.latest()
+            let result = try await ReleaseInfo.latest()
+            guard !locked else { return }
+            update = result
             if manual && update == nil { notice = "暂无可用的 iOS 更新" }
         } catch { if manual { notice = "更新检查失败，请检查网络后重试" } }
     }

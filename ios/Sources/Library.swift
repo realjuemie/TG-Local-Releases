@@ -387,10 +387,31 @@ struct Job: Identifiable, Codable {
             pause(job.id); jobs.removeAll { $0.id == job.id }; save()
         } catch { notice = error.localizedDescription }
     }
+    private var authentication: LAContext?
+    private var autoUnlockPending = true
+
+    func enteredBackground() {
+        authentication?.invalidate()
+        authentication = nil
+        autoUnlockPending = true
+    }
+
+    func unlockAutomatically() {
+        guard locked, autoUnlockPending, authentication == nil else { return }
+        autoUnlockPending = false
+        identify { [weak self] in self?.locked = false }
+    }
+
     func identify(_ success: @escaping () -> Void) {
+        guard authentication == nil else { return }
         let ctx = LAContext()
-        ctx.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"验证身份以访问 TG Local") { ok,_ in
-            DispatchQueue.main.async { if ok { success() } }
+        authentication = ctx
+        ctx.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"验证身份以访问 TG Local") { [weak self] ok,_ in
+            DispatchQueue.main.async {
+                guard let self, self.authentication === ctx else { return }
+                self.authentication = nil
+                if ok { success() }
+            }
         }
     }
 }

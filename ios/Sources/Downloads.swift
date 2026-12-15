@@ -34,6 +34,38 @@ struct DownloadSettings: View {
     }
 }
 
+private struct HoldSelection: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var pressing = false
+    @State private var completed = false
+    let selected: Bool
+    let action: () -> Void
+
+    func body(content:Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius:16,style:.continuous)
+                    .fill(Color.accentColor.opacity(pressing ? 0.16 : selected ? 0.09 : 0))
+                    .overlay {
+                        if selected {
+                            RoundedRectangle(cornerRadius:16,style:.continuous)
+                                .strokeBorder(Color.accentColor.opacity(0.75),lineWidth:1.5)
+                        }
+                    }
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(pressing && !reduced ? 0.97 : 1)
+            .animation(reduced ? nil : .snappy(duration:0.2),value:pressing)
+            .animation(.easeOut(duration:0.15),value:selected)
+            .onLongPressGesture(minimumDuration:0.42,maximumDistance:10) {
+                completed.toggle()
+                action()
+            } onPressingChanged: { pressing = $0 }
+            .sensoryFeedback(.impact(weight:.light),trigger:completed)
+            .accessibilityAction(named:"多选") { action() }
+    }
+}
+
 struct Jobs: View {
     @EnvironmentObject var store: Store
     @State private var filter = "全部"
@@ -41,13 +73,15 @@ struct Jobs: View {
     @State private var confirm = false
     var list: [Job] { store.jobs.reversed().filter { $0.hidden != true && (filter == "全部" || $0.state == filter || (filter == "已完成" && $0.available) || (filter == "进行中" && !$0.available && $0.state != "失败")) } }
     func day(_ job:Job) -> Date { Calendar.current.startOfDay(for:job.created ?? Date(timeIntervalSince1970:Double(job.media.date))) }
+    @State private var swipeID: String?
     func remove(_ files:Bool) {
-        for job in list where selected.contains(job.id) {
+        let targets = swipeID.map { Set([$0]) } ?? selected
+        for job in store.jobs where targets.contains(job.id) {
             if job.available && !files {
                 if let i = store.jobs.firstIndex(where:{$0.id == job.id}) { store.jobs[i].hidden = true }
             } else { store.remove(job) }
         }
-        store.save(); selected.removeAll()
+        store.save(); selected.removeAll(); swipeID = nil
     }
     var body: some View {
         List {
@@ -78,7 +112,16 @@ struct Jobs: View {
                         .onTapGesture {
                             if !selected.isEmpty { if !selected.insert(job.id).inserted { selected.remove(job.id) } }
                             else if job.available { store.focusID = job.id; store.tab = 2 }
-                        }.onLongPressGesture { selected.insert(job.id) }
+                        }
+                        .modifier(HoldSelection(selected:selected.contains(job.id)) { selected.insert(job.id) })
+                        .swipeActions(edge:.trailing,allowsFullSwipe:false) {
+                            if selected.isEmpty {
+                                Button {
+                                    swipeID = job.id
+                                    confirm = true
+                                } label: { Label("删除",systemImage:"trash") }.tint(.red)
+                            }
+                        }
                     }
                 }
             }
@@ -99,12 +142,13 @@ struct Jobs: View {
         }.canvas()
         .safeAreaInset(edge:.bottom) {
             if !selected.isEmpty {
-                HStack { Button("取消") { selected.removeAll() }; Spacer(); Button("删除 \(selected.count) 项",role:.destructive) { confirm = true } }.padding().glassPanel().padding()
+                HStack { Button("取消") { selected.removeAll() }; Spacer(); Button("删除 \(selected.count) 项",role:.destructive) { swipeID = nil; confirm = true } }.padding().glassPanel().padding()
             }
         }
         .confirmationDialog("删除所选任务？",isPresented:$confirm,titleVisibility:.visible) {
             Button("只删除任务，保留媒体库文件") { remove(false) }
             Button("同时删除本地文件",role:.destructive) { remove(true) }
+            Button("取消",role:.cancel) { swipeID = nil }
         }
     }
 }
@@ -222,7 +266,7 @@ struct Gallery: View {
         }.background(Ink.paper,in:Ink.tile)
         .clipShape(Ink.tile).overlay { if highlight == job.id { Ink.tile.stroke(Color.accentColor,lineWidth:3) } }
         .onTapGesture { if choosing { toggle(job) } else if job.cached == true { store.openCache(job) } else if job.media.kind == "视频" { video = job } else { preview = job.url } }
-        .onLongPressGesture { choosing = true; selected.insert(job.id) }
+        .modifier(HoldSelection(selected:choosing && selected.contains(job.id)) { choosing = true; selected.insert(job.id) })
     }
     func toggle(_ job:Job) { if !selected.insert(job.id).inserted { selected.remove(job.id) } }
 }
