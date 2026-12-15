@@ -4,7 +4,7 @@ struct ReleaseInfo: Identifiable {
     let id: String
     let notes: String
     let url: URL
-    static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.1"
+    static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.2"
     static let repo = "realjuemie/TG-Local-Releases"
     static func read(_ link:String) async throws -> JSON {
         let (data,response) = try await URLSession.shared.data(for:URLRequest(url:URL(string:link)!,timeoutInterval:15))

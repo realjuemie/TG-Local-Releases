@@ -8,7 +8,7 @@ iOS 17+，SwiftUI + TDLib。登录后可使用消息链接批量下载、验证�
 
 本地：在 Mac 上安装 Xcode 26 或更高版本、XcodeGen（brew install xcodegen），运行 bash build.sh。打开生成的 TGLocal.xcodeproj，选择自己的 Team 和唯一 Bundle ID，开启自动签名，连接 iPhone 运行。个人团队签名有有效期和设备限制。勿将证书提交到仓库。
 
-[正式发布 IPA](https://github.com/realjuemie/TG-Local-Releases/releases/download/ios-v2.2.1/TG-Local-2.2.1-iOS-unsigned.ipa) 已包含连接配置，签名后直接登录。Actions 通用构建与源码默认不包含配置，首次启动输入自己的 Telegram API ID、API Hash 及验证群邀请链接。配置保存在设备钥匙串；Telegram 会话由 TDLib 存在应用沙盒。验证群使用群 ID 摘要核对；自建部署请在 Library.swift 替换为自己群 ID 十进制字符串的 SHA-256 大写十六进制摘要。退出后重启应用重新登录。仅已加入指定群且有非空成员 TAG 的账号可进入聊天浏览。
+[正式发布 IPA](https://github.com/realjuemie/TG-Local-Releases/releases/download/v2.2.2/TG-Local-2.2.2-iOS-unsigned.ipa) 已包含连接配置，签名后直接登录。Actions 通用构建与源码默认不包含配置，首次启动输入自己的 Telegram API ID、API Hash 及验证群邀请链接。配置保存在设备钥匙串；Telegram 会话由 TDLib 存在应用沙盒。验证群使用群 ID 摘要核对；自建部署请在 Library.swift 替换为自己群 ID 十进制字符串的 SHA-256 大写十六进制摘要。退出后重启应用重新登录。仅已加入指定群且有非空成员 TAG 的账号可进入聊天浏览。
 
 ## 交互与更新
 

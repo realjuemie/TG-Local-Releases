@@ -66,9 +66,36 @@ private struct HoldSelection: ViewModifier {
     }
 }
 
+private struct TaskMarker: View {
+    let kind: String
+    let selecting: Bool
+    let selected: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        ZStack {
+            if selecting {
+                Image(systemName:selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title2.weight(.medium))
+                    .foregroundStyle(selected ? Color.accentColor : Ink.muted)
+                    .contentTransition(.symbolEffect(.replace))
+            } else {
+                Image(systemName:kind == "视频" ? "play.fill" : kind == "图片" ? "photo.fill" : "doc.fill")
+                    .foregroundStyle(.tint)
+                    .frame(width:44,height:44)
+                    .background(Color.accentColor.opacity(0.12),in:Circle())
+            }
+        }
+        .frame(width:44,height:44)
+        .animation(reduced ? nil : .snappy(duration:0.2),value:selecting)
+        .accessibilityHidden(true)
+    }
+}
+
 struct Jobs: View {
     @EnvironmentObject var store: Store
     @State private var filter = "全部"
+    @State private var holdFeedback = false
     @State private var selected = Set<String>()
     @State private var confirm = false
     var list: [Job] { store.jobs.reversed().filter { $0.hidden != true && (filter == "全部" || $0.state == filter || (filter == "已完成" && $0.available) || (filter == "进行中" && !$0.available && $0.state != "失败")) } }
@@ -92,8 +119,7 @@ struct Jobs: View {
                 Section(Calendar.current.isDateInToday(date) ? "今天" : date.formatted(date:.abbreviated,time:.omitted)) {
                     ForEach(grouped[date] ?? []) { job in
                         HStack(spacing:12) {
-                            Image(systemName:job.media.kind == "视频" ? "play.fill" : job.media.kind == "图片" ? "photo.fill" : "doc.fill")
-                                .foregroundStyle(.tint).frame(width:44,height:44).background(Color.accentColor.opacity(0.12),in:Circle())
+                            TaskMarker(kind:job.media.kind,selecting:!selected.isEmpty,selected:selected.contains(job.id))
                             VStack(alignment:.leading,spacing:6) {
                                 Text(job.media.title).font(.subheadline.weight(.semibold))
                                 Text(job.state+" · "+job.media.detail).font(.caption).foregroundStyle(.secondary)
@@ -104,28 +130,41 @@ struct Jobs: View {
                                 }
                             }
                             Spacer()
-                            if !selected.isEmpty { Image(systemName:selected.contains(job.id) ? "checkmark.circle.fill":"circle").foregroundStyle(.tint) }
-                            else if job.available { Image(systemName:"chevron.right").foregroundStyle(.secondary) }
-                            else if ["已暂停","失败"].contains(job.state) { Button("继续") { store.resume(job.id) } }
-                            else { Button("暂停") { store.pause(job.id) } }
+                            if selected.isEmpty {
+                                if job.available { Image(systemName:"chevron.right").foregroundStyle(.secondary) }
+                                else if ["已暂停","失败"].contains(job.state) { Button("继续") { store.resume(job.id) } }
+                                else { Button("暂停") { store.pause(job.id) } }
+                            }
                         }.buttonStyle(.borderless).contentShape(Rectangle())
                         .onTapGesture {
                             if !selected.isEmpty { if !selected.insert(job.id).inserted { selected.remove(job.id) } }
                             else if job.available { store.focusID = job.id; store.tab = 2 }
                         }
-                        .modifier(HoldSelection(selected:selected.contains(job.id)) { selected.insert(job.id) })
+                        // Do not draw a pressed overlay: List owns the entire swipe transition.
+                        .onLongPressGesture(minimumDuration:0.42,maximumDistance:8) {
+                            if selected.insert(job.id).inserted { holdFeedback.toggle() }
+                        }
+                        .accessibilityAction(named:"多选") { selected.insert(job.id) }
+                        .accessibilityAddTraits(selected.contains(job.id) ? .isSelected : [])
+                        .listRowBackground(
+                            Ink.paper.overlay {
+                                if selected.contains(job.id) { Color.accentColor.opacity(0.10) }
+                            }
+                        )
                         .swipeActions(edge:.trailing,allowsFullSwipe:false) {
                             if selected.isEmpty {
                                 Button {
                                     swipeID = job.id
                                     confirm = true
-                                } label: { Label("删除",systemImage:"trash") }.tint(.red)
+                                } label: { Image(systemName:"trash.fill") }
+                                .tint(.red).accessibilityLabel("删除任务")
                             }
                         }
                     }
                 }
             }
         }.listStyle(.insetGrouped).listSectionSpacing(12).rhythm().onChange(of:filter) { _,_ in selected.removeAll() }
+        .sensoryFeedback(.impact(weight:.light),trigger:holdFeedback)
         .page("任务") {
             Menu {
                 Button("全部暂停") { for job in store.jobs where ["等待中","下载中"].contains(job.state) { store.pause(job.id) } }

@@ -15,8 +15,8 @@ targets:
       - package: TDLibFramework
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.tgdownloader.local.ios
-      MARKETING_VERSION: 2.2.1
-      CURRENT_PROJECT_VERSION: 7
+      MARKETING_VERSION: 2.2.2
+      CURRENT_PROJECT_VERSION: 8
       SWIFT_VERSION: "5.0"
       GENERATE_INFOPLIST_FILE: YES
       INFOPLIST_KEY_CFBundleDisplayName: TG Local
